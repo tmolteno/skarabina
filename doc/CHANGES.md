@@ -3,6 +3,16 @@
 
 ## [Unreleased]
 
+## [1.0.30]
+
+### Fixed
+
+- **The `flag-versions-dir` cab input was declared as an OUTPUT** (it sat in
+  the `outputs:` block of skarabina.yml after `msout`): stimela accepted the
+  recipe's `flag-versions-dir:` parameter silently and never emitted
+  `--flag-versions-dir` on the command line, so the redirect never happened.
+  It is an INPUT now.
+
 ## [1.0.29]
 
 ### Added
