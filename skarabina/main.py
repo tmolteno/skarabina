@@ -136,6 +136,14 @@ def _row_chunk(opts, ops):
 )
 @click.option("--msout", default=None, help="Output measurement set")
 @click.option(
+    "--flag-versions-dir",
+    default=None,
+    help="Directory for <ms>.flagversions (default: beside each MS). Set it"
+    " when the MS's own directory is read-only -- an archive master: the"
+    " flag versions are then written as <dir>/<ms-name>.flagversions, and"
+    " the same directory must be given again on any later restore.",
+)
+@click.option(
     "--write-changed-only",
     is_flag=True,
     default=False,
@@ -371,7 +379,8 @@ def main(**kw):
     if any(op.verb in ("tfcrop", "rflag", "tf-nn", "nn-flagger") for op in ops):
         dask_ms.flag_program.prepare_pool(workers)
 
-    ms = dask_ms.DaskMS(opts.ms, row_chunk=_row_chunk(opts, ops), workers=workers)
+    ms = dask_ms.DaskMS(opts.ms, row_chunk=_row_chunk(opts, ops), workers=workers,
+                        flagversions_dir=opts.flag_versions_dir)
     fov_str = opts.field_of_view if opts.field_of_view is not None else "1.0 deg"
     # Full width, in radians; summary() halves it to get the distance from the
     # phase centre to the edge of the field.

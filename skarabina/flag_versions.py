@@ -48,20 +48,30 @@ _TILE_ROWS = 1024
 _MAX_TILE_CHANNELS = 4096
 
 
-def flagversions_path(ms_path):
+def flagversions_path(ms_path, versions_dir=None):
     """Path of the ``<ms>.flagversions`` directory holding flag versions.
 
-    The directory is created if it does not exist.
+    The directory is created if it does not exist.  With ``versions_dir`` the
+    versions live under that directory instead of beside the MS -- as
+    ``<versions_dir>/<ms-name>.flagversions`` -- so an MS in a read-only
+    directory (an archive master) can still have its flags snapshotted.  The
+    same redirect must be given on every later save/restore of that MS.
+
     """
     ms_path = os.path.abspath(str(ms_path).rstrip("/"))
-    path = ms_path + FLAGVERSIONS_SUFFIX
+    if versions_dir:
+        path = os.path.join(str(versions_dir),
+                            os.path.basename(ms_path) + FLAGVERSIONS_SUFFIX)
+    else:
+        path = ms_path + FLAGVERSIONS_SUFFIX
     os.makedirs(path, exist_ok=True)
     return path
 
 
-def version_path(ms_path, versionname):
+def version_path(ms_path, versionname, versions_dir=None):
     """Path of the table directory for one flag version."""
-    return os.path.join(flagversions_path(ms_path), FLAGVERSIONS_PREFIX + versionname)
+    return os.path.join(flagversions_path(ms_path, versions_dir),
+                        FLAGVERSIONS_PREFIX + versionname)
 
 
 def parse_version_list(text):
@@ -86,18 +96,18 @@ def format_version_list(entries):
     return "".join(f"{name} : {comment}\n" for name, comment in entries)
 
 
-def read_version_list(ms_path):
+def read_version_list(ms_path, versions_dir=None):
     """Read the version list of an MS, in file order (oldest first)."""
-    path = os.path.join(flagversions_path(ms_path), "FLAG_VERSION_LIST")
+    path = os.path.join(flagversions_path(ms_path, versions_dir), "FLAG_VERSION_LIST")
     if not os.path.exists(path):
         return []
     with open(path) as f:
         return parse_version_list(f.read())
 
 
-def write_version_list(ms_path, entries):
+def write_version_list(ms_path, entries, versions_dir=None):
     """Write the version list of an MS."""
-    path = os.path.join(flagversions_path(ms_path), "FLAG_VERSION_LIST")
+    path = os.path.join(flagversions_path(ms_path, versions_dir), "FLAG_VERSION_LIST")
     with open(path, "w") as f:
         f.write(format_version_list(entries))
 
@@ -255,7 +265,8 @@ def _write_overlay(t, overlay):
             t.flush()
 
 
-def save_version_streaming(ms_path, versionname, comment="", overlay=None):
+def save_version_streaming(ms_path, versionname, comment="", overlay=None,
+                           versions_dir=None):
     """Back up the MS's FLAG/FLAG_ROW as a CASA flag version, streaming.
 
     Reads the source MS's FLAG column row-chunk by row-chunk and writes each
@@ -294,9 +305,9 @@ def save_version_streaming(ms_path, versionname, comment="", overlay=None):
         src.close()
     covered = _overlay_coverage(overlay, nrow)
 
-    _rename_existing(ms_path, versionname)
+    _rename_existing(ms_path, versionname, versions_dir)
 
-    path = version_path(ms_path, versionname)
+    path = version_path(ms_path, versionname, versions_dir)
     shutil.rmtree(path, ignore_errors=True)
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
@@ -341,17 +352,18 @@ def save_version_streaming(ms_path, versionname, comment="", overlay=None):
     finally:
         t.close()
 
-    entries = [(n, c) for n, c in read_version_list(ms_path) if n != versionname]
+    entries = [(n, c) for n, c in read_version_list(ms_path, versions_dir)
+               if n != versionname]
     if not comment:
         comment = "Saved by skarabina on %s" % datetime.datetime.now().strftime(
             "%Y-%m-%d %H:%M:%S"
         )
     entries.append((versionname, comment))
-    write_version_list(ms_path, entries)
+    write_version_list(ms_path, entries, versions_dir)
     return path
 
 
-def save_version(ms_path, versionname, flag, flag_row, comment=""):
+def save_version(ms_path, versionname, flag, flag_row, comment="", versions_dir=None):
     """Write one flag version, CASA-flagmanager style.
 
     Args:
@@ -369,9 +381,9 @@ def save_version(ms_path, versionname, flag, flag_row, comment=""):
     behaviour, and the version list is updated accordingly.
     """
     _check_version_name(versionname)
-    _rename_existing(ms_path, versionname)
+    _rename_existing(ms_path, versionname, versions_dir)
 
-    path = version_path(ms_path, versionname)
+    path = version_path(ms_path, versionname, versions_dir)
     shutil.rmtree(path, ignore_errors=True)
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
@@ -398,44 +410,45 @@ def save_version(ms_path, versionname, flag, flag_row, comment=""):
     finally:
         t.close()
 
-    entries = [(n, c) for n, c in read_version_list(ms_path) if n != versionname]
+    entries = [(n, c) for n, c in read_version_list(ms_path, versions_dir)
+               if n != versionname]
     if not comment:
         comment = "Saved by skarabina on %s" % datetime.datetime.now().strftime(
             "%Y-%m-%d %H:%M:%S"
         )
     entries.append((versionname, comment))
-    write_version_list(ms_path, entries)
+    write_version_list(ms_path, entries, versions_dir)
     return path
 
 
-def _rename_existing(ms_path, versionname):
+def _rename_existing(ms_path, versionname, versions_dir=None):
     """Move an existing version aside, as CASA's flagmanager does."""
-    path = version_path(ms_path, versionname)
+    path = version_path(ms_path, versionname, versions_dir)
     if not os.path.isdir(path):
         return
     stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
     oldname = f"{versionname}.old.{stamp}"
-    shutil.move(path, version_path(ms_path, oldname))
-    entries = read_version_list(ms_path)
+    shutil.move(path, version_path(ms_path, oldname, versions_dir))
+    entries = read_version_list(ms_path, versions_dir)
     for i, (name, comment) in enumerate(entries):
         if name == versionname:
             entries[i] = (oldname, comment)
-    write_version_list(ms_path, entries)
+    write_version_list(ms_path, entries, versions_dir)
     print(f"flag version '{versionname}' already existed; moved to '{oldname}'")
 
 
-def load_version(ms_path, versionname):
+def load_version(ms_path, versionname, versions_dir=None):
     """Read a flag version, returning ``(flag, flag_row)`` as numpy arrays.
 
     ``flag`` has the shape stored in the version table and ``flag_row`` the
     table's row flags.
     """
-    path = version_path(ms_path, versionname)
+    path = version_path(ms_path, versionname, versions_dir)
     if not os.path.isdir(path):
-        available = ", ".join(n for n, _ in read_version_list(ms_path)) or "none"
+        available = ", ".join(n for n, _ in read_version_list(ms_path, versions_dir)) or "none"
         raise FileNotFoundError(
             f"flag version '{versionname}' not found in "
-            f"{os.path.basename(flagversions_path(ms_path))} (available: {available})"
+            f"{os.path.basename(flagversions_path(ms_path, versions_dir))} (available: {available})"
         )
 
     t = table(path, ack=False, readonly=True)
@@ -461,7 +474,7 @@ def _read_version_rows(path, start, nrow):
         t.close()
 
 
-def load_version_lazy(ms_path, versionname, row_chunks):
+def load_version_lazy(ms_path, versionname, row_chunks, versions_dir=None):
     """A flag version as ``(flag, flag_row)``: FLAG as a lazy dask array.
 
     ``flag`` is cut into ``row_chunks`` (the dataset's row chunks) and each
@@ -474,7 +487,7 @@ def load_version_lazy(ms_path, versionname, row_chunks):
     import dask.array as da
     from dask import delayed
 
-    path = version_path(ms_path, versionname)
+    path = version_path(ms_path, versionname, versions_dir)
     if not os.path.isdir(path):
         load_version(ms_path, versionname)          # raises the helpful error
     t = table(path, ack=False, readonly=True)
@@ -499,6 +512,6 @@ def load_version_lazy(ms_path, versionname, row_chunks):
     return flag, flag_row
 
 
-def list_versions(ms_path):
+def list_versions(ms_path, versions_dir=None):
     """The versions of an MS as ``[(name, comment), ...]``, oldest first."""
-    return read_version_list(ms_path)
+    return read_version_list(ms_path, versions_dir)

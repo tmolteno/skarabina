@@ -107,9 +107,9 @@ def test_leading_save_still_backs_up_the_ondisk_flags(ms, monkeypatch):
     recorded = {}
     real = flag_versions.save_version_streaming
 
-    def spy(ms_path, versionname, comment="", overlay=None):
+    def spy(ms_path, versionname, comment="", overlay=None, **kw):
         recorded[versionname] = overlay
-        return real(ms_path, versionname, comment=comment, overlay=overlay)
+        return real(ms_path, versionname, comment=comment, overlay=overlay, **kw)
 
     monkeypatch.setattr(flag_versions, "save_version_streaming", spy)
 

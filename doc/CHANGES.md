@@ -3,6 +3,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`--flag-versions-dir`: where an MS's `<ms>.flagversions` lives.**  The
+  default is beside each MS, as before; set it when the MS's own directory is
+  read-only (an archive master): the flag versions are then written as
+  `<dir>/<ms-name>.flagversions`, and the same directory must be given again
+  on any later restore of that MS.  The meerkat_imaging pipeline passes it
+  from its new `MS_OUTPUT_DIR` (the averaged-MS directory), so stage 0 runs
+  with a read-only measurement-set directory.
+
 ## [1.0.28]
 
 ### Fixed

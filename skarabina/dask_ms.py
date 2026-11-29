@@ -680,8 +680,13 @@ class DaskMS:
         self.chan_axis_hz["RESOLUTION"] = value
 
     def __init__(self, ms_name, row_chunk=ROW_CHUNK_ROWS, workers=None,
-                 fit_rows=None):
+                 fit_rows=None, flagversions_dir=None):
         self.name = ms_name
+        #: where ``<ms>.flagversions`` lives for this MS (None = beside it).
+        #: An MS in a read-only directory -- an archive master -- points this
+        #: at a writable location; every save/restore of the MS then goes
+        #: there (see flag_versions.flagversions_path).
+        self.flagversions_dir = flagversions_dir
         if fit_rows is not None:
             set_fit_rows(fit_rows)
         self.row_chunk = aligned_row_chunk(row_chunk)
@@ -2564,10 +2569,12 @@ class DaskMS:
             path = flag_versions.save_version_streaming(
                 self.name, versionname, comment=comment,
                 overlay=self._flag_overlay(),
+                versions_dir=self.flagversions_dir,
             )
         else:
             path = flag_versions.save_version_streaming(
-                self.name, versionname, comment=comment)
+                self.name, versionname, comment=comment,
+                versions_dir=self.flagversions_dir)
         print(f"flag version '{versionname}' saved to {path}")
 
     def _flag_overlay(self):
@@ -2609,7 +2616,8 @@ class DaskMS:
         restore costs a chunk per worker, not the whole flag cube.
         """
         flag, flag_row = flag_versions.load_version_lazy(
-            self.name, versionname, self.ds.FLAG.data.chunks[0]
+            self.name, versionname, self.ds.FLAG.data.chunks[0],
+            versions_dir=self.flagversions_dir,
         )
 
         nrow_ms = int(self.ds.FLAG.shape[0])
@@ -2661,7 +2669,8 @@ class DaskMS:
 
     def list_flag_versions(self):
         """The saved flag versions of this MS as ``[(name, comment), ...]``."""
-        return flag_versions.list_versions(self.name)
+        return flag_versions.list_versions(self.name,
+                                           versions_dir=self.flagversions_dir)
 
     def optimize(self, keep_fully_flagged_channels=False):
         """

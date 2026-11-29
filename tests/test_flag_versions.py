@@ -252,3 +252,36 @@ def test_save_rejects_a_path_like_name(ms):
 def test_flagversions_dir_sits_beside_the_ms(ms):
     assert flag_versions.flagversions_path(ms) == os.path.abspath(ms) + ".flagversions"
     assert os.path.isdir(ms + ".flagversions")
+
+
+# --- the versions_dir redirect (a read-only MS directory) --------------------
+
+
+def test_versions_dir_redirects_saves_and_restores(ms, tmp_path):
+    """With versions_dir set, ``<ms>.flagversions`` lives under that directory
+    instead of beside the MS -- how an archive master in a read-only directory
+    keeps its flag snapshots.  The redirect applies to saves and to later
+    restores alike; the default (None) still writes beside the MS."""
+    versions_dir = str(tmp_path / "fv")
+    ms_obj = DaskMS(ms, flagversions_dir=versions_dir)
+
+    ms_obj.save_flag_version("before", comment="baseline flags")
+    # the version is under the redirect, and nothing beside the MS
+    assert not os.path.exists(ms + ".flagversions")
+    redirected = Path(versions_dir) / "obs.ms.flagversions"
+    assert (redirected / "flags.before").is_dir()
+    assert flag_versions.version_path(ms, "before", versions_dir) == \
+        str(redirected / "flags.before")
+    entries = flag_versions.list_versions(ms, versions_dir)
+    assert [n for n, _ in entries] == ["before"]
+
+    # a restore through the same redirect round-trips the flags.  A restore is
+    # in-memory (it reaches the disk only through --apply/--msout), so the
+    # observable is the dataset's FLAG, not the MS on disk.
+    write_flags(ms, np.zeros((NROW, NCHAN, NCORR), bool))
+    ms_obj.restore_flag_version("before")
+    assert int(np.asarray(ms_obj.ds.FLAG.data).sum()) == int(flag_pattern().sum())
+
+    # the default (no redirect) still lands beside the MS
+    DaskMS(ms).save_flag_version("plain", comment="beside the MS")
+    assert Path(ms + ".flagversions", "flags.plain").is_dir()
