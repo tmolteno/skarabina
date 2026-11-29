@@ -165,19 +165,18 @@ cabs:
           Number of dask threads (0 = all CPU cores). Each holds about one
           row chunk at a time.
         default: 0
-    outputs:
-      msout:
-        dtype: MS
-        info: The output measurement set
-        required: false
       flag-versions-dir:
         dtype: str
-        must_exist: false
         info: >-
           Directory for <ms>.flagversions (default: beside each MS).  Set it
           when the MS's own directory is read-only -- an archive master: the
           flag versions are then written as <dir>/<ms-name>.flagversions, and
           the same directory must be given again on any later restore.
+    outputs:
+      msout:
+        dtype: MS
+        info: The output measurement set
+        required: false
 
   skarabina-analyze:
     name: skarabina-analyze
