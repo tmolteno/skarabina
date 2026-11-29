@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.29]
+
 ### Added
 
 - **`--flag-versions-dir`: where an MS's `<ms>.flagversions` lives.**  The
