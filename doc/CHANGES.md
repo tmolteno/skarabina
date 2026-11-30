@@ -3,6 +3,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`--io-threads` (cab input `io-threads`): the size of dask-ms's per-table
+  I/O pool**, which every `getcol` and `putcol` of the run goes through --
+  one thread by default, so a run's reads and writes were one thread wide
+  however many dask threads its graph had (tmolteno/dask-ms#2: a 534 GB
+  flag-and-average ran at ~1 core and 0.37 GB/s cold against a 7 GB/s disk,
+  with all 20 dask workers parked in `Future.result()`).  `0 = auto:
+  min(workers, 4)` sets `DASKMS_IO_THREADS` before anything opens a table; an
+  explicit environment value survives the auto default and `--io-threads`
+  wins over both.  4 threads measured 2x end to end (307 s -> 155 s, write
+  pass 273.9 s -> 118.1 s) with bit-identical output, and 8 was slower while
+  costing 46 GiB -- hence the cap.  Needs `dask-ms-2 >= 0.2.38`.
+
 ### Changed
 
 - **`--field` skips the row blocks no flag of its scope can reach**

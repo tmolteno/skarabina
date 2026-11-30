@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 Tim Molteno (tim@elec.ac.nz)
 import datetime
 import logging
+import os
 from importlib.metadata import version as get_version
 from types import SimpleNamespace
 
@@ -124,6 +125,25 @@ def _row_chunk(opts, ops):
                 " raised to one fit block, above the memory plan",
                 opts.fit_rows, result.row_chunk)
     return aligned
+
+
+def _configure_io_threads(opts, workers):
+    """Size dask-ms's per-table I/O pool for this run (dask-ms#2).
+
+    Every ``getcol`` and ``putcol`` of a table runs on that pool, so the
+    default of one thread serialises a whole run's reads and writes however
+    many dask threads its graph has.  ``--io-threads`` wins over an explicit
+    ``DASKMS_IO_THREADS``, which wins over the auto default of
+    ``min(workers, 4)`` -- 4 measured 2x end to end on a 534 GB
+    flag-and-average with bit-identical output, while 8 was slower than 4 and
+    cost 46 GiB, because memory scales with the row chunks in flight.  Called
+    before anything opens a table: the executor reads the variable when it is
+    first constructed.
+    """
+    if opts.io_threads > 0:
+        os.environ["DASKMS_IO_THREADS"] = str(opts.io_threads)
+    else:
+        os.environ.setdefault("DASKMS_IO_THREADS", str(min(workers, 4)))
 
 
 @click.command("skarabina")
@@ -317,6 +337,18 @@ def _row_chunk(opts, ops):
          " capping this (e.g. --workers 4) is the main lever for bounding"
          " peak RAM on a large MS. Mirrors tricolour's --nworkers.",
 )
+@click.option(
+    "--io-threads",
+    type=int,
+    default=0,
+    help="Concurrent table I/O threads, i.e. DASKMS_IO_THREADS (0 = auto:"
+         " min(--workers, 4)). Every getcol and putcol of a measurement set"
+         " runs on them, so 1 serialises a whole run's reads and writes:"
+         " 4 threads halved a 534 GB flag-and-average (dask-ms#2) with"
+         " bit-identical output, and 8 was slower than 4 while costing 46"
+         " GiB, because memory scales with the row chunks in flight -- hence"
+         " the cap, and hence raise it only with the RAM to hold them.",
+)
 @click.version_option(
     version=get_version("skarabina"),
     prog_name="skarabina",
@@ -362,6 +394,12 @@ def main(**kw):
         flag_specs.extend(flag_ops.load_file(path))
     ops = flag_ops.parse(flag_specs)
 
+    # Size dask-ms's per-table I/O pool now: the caltable probe below opens
+    # a table, and the executor reads DASKMS_IO_THREADS when it is first
+    # constructed (dask-ms#2).
+    workers = memory.effective_workers(opts.workers)
+    _configure_io_threads(opts, workers)
+
     # A calibration table takes the CalTable path: the same --flag list
     # through the same dispatcher, but no dask and none of the measurement
     # set's options (see skarabina.caltable and _run_caltable).  This is
@@ -375,7 +413,6 @@ def main(**kw):
     # blocks run in it; see skarabina.flag_program).  No-op unless the list
     # holds an auto-flagger and the run asked for more than one worker.
     dask_ms.set_fit_rows(opts.fit_rows)
-    workers = memory.effective_workers(opts.workers)
     if any(op.verb in ("tfcrop", "rflag", "tf-nn", "nn-flagger") for op in ops):
         dask_ms.flag_program.prepare_pool(workers)
 

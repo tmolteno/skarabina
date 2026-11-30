@@ -165,6 +165,16 @@ cabs:
           Number of dask threads (0 = all CPU cores). Each holds about one
           row chunk at a time.
         default: 0
+      io-threads:
+        dtype: int
+        info: >-
+          Concurrent table I/O threads (DASKMS_IO_THREADS): every getcol and
+          putcol of the measurement set runs on them, so 1 thread serialises
+          a whole run's reads and writes. 0 = auto: min(workers, 4) -- 4
+          measured 2x end to end on a 534 GB flag-and-average with identical
+          output, and memory scales with the row chunks in flight, hence the
+          cap. Raise it only with the RAM to hold those chunks.
+        default: 0
       flag-versions-dir:
         dtype: str
         info: >-
