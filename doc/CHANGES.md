@@ -3,6 +3,25 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **`--field` skips the row blocks no flag of its scope can reach**
+  (skarabina#18).  The auto-flaggers ran on every row of every block and only
+  then were their new flags ANDed with the scope, so one calibrator's autoflag
+  computed rflag + tfcrop over the whole measurement set and threw ~90 % of it
+  away: 155 232 of 2 151 072 rows sit in 9 of 108 blocks, and the two stage-0
+  autoflag runs cost 10:44 of a 32:58 stage (~5 500 CPU-s each).  A block
+  whose scope slice is entirely false now reads its base FLAG only -- the
+  reports still count the flags already set there -- and skips the visibility
+  column, the per-row columns and both stages; partially scoped blocks compute
+  in full as before.  The statistics are per block (nothing pools across
+  them), so no written flag changes: `test_scoped_run_equals_the_full_run_
+  masked_by_the_scope` asserts a scoped run equals an unscoped run masked to
+  the scope over the input flags, and `test_skipped_blocks_read_no_visibility_
+  column` asserts exactly half of DATA is read for a `--field` covering half
+  the blocks (the `column_reads` fixture moved to `conftest.py` for it).  The
+  unscoped bench workload does not touch this path; 672 tests pass.
+
 ## [1.0.30]
 
 ### Fixed

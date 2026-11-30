@@ -630,12 +630,24 @@ def _run_block_open(job, _buffer, _offset):
     runs = job["runs"]
     tab = _child_table(job["table"])
 
-    columns, op = job["data_source"]
-    if len(columns) == 1:
-        vis = _read_runs(tab, columns[0], runs, read_bytes)
-    else:
-        vis = _read_runs(tab, columns[0], runs, read_bytes) - \
-            _read_runs(tab, columns[1], runs, read_bytes)
+    scope = job["scope"]
+    # A block no --field flag can reach (skarabina#18): every layer's mask is
+    # ANDed with the scope and every stage collapses to
+    # ``(out & scope) | existing``, so its output flags are its INPUT flags
+    # whatever the stages compute -- and the auto-flaggers' statistics are per
+    # block (nothing pools across blocks), so what they would have measured
+    # here cannot change a flag anywhere else either.  Read the base flags
+    # only, which the reports still count, and skip the visibility column, the
+    # per-row columns and both stages.
+    skip = scope is not None and not np.any(scope)
+
+    if not skip:
+        columns, op = job["data_source"]
+        if len(columns) == 1:
+            vis = _read_runs(tab, columns[0], runs, read_bytes)
+        else:
+            vis = _read_runs(tab, columns[0], runs, read_bytes) - \
+                _read_runs(tab, columns[1], runs, read_bytes)
 
     base = job["base"]
     if base == "input":
@@ -649,55 +661,61 @@ def _run_block_open(job, _buffer, _offset):
             job["row_start"], len(runs) and sum(r[1] for r in runs))
     base_count = int(np.count_nonzero(flags))
 
-    class _Rows:
-        pass
+    if skip:
+        # What each op would have reported: a stage leaves the flags exactly
+        # as they are (out == existing == the base), a layer adds nothing.
+        stage_counts = [[base_count, base_count, 0] for op in job["ops"]
+                        if op[0] != "layer"]
+        layer_counts = [0 for op in job["ops"] if op[0] == "layer"]
+    else:
+        class _Rows:
+            pass
 
-    rows = _Rows()
-    for name in job["columns"]:
-        setattr(rows, {
-            "UVW": "uvw", "TIME": "time", "ANTENNA1": "antenna1",
-            "ANTENNA2": "antenna2", "SCAN_NUMBER": "scan",
-        }[name], _read_runs(tab, name, runs, read_bytes))
-    if not hasattr(rows, "scan"):
-        rows.scan = None
+        rows = _Rows()
+        for name in job["columns"]:
+            setattr(rows, {
+                "UVW": "uvw", "TIME": "time", "ANTENNA1": "antenna1",
+                "ANTENNA2": "antenna2", "SCAN_NUMBER": "scan",
+            }[name], _read_runs(tab, name, runs, read_bytes))
+        if not hasattr(rows, "scan"):
+            rows.scan = None
 
-    scope = job["scope"]
-    scope3 = None if scope is None else scope.reshape((-1, 1, 1))
+        scope3 = None if scope is None else scope.reshape((-1, 1, 1))
 
-    stage_counts = []
-    layer_counts = []
-    for op in job["ops"]:
-        if op[0] == "layer":
-            mask = op[1](vis, rows)
-            if mask.ndim == 1:
-                mask = mask[:, None, None]
-            if scope3 is not None:
-                mask = mask & scope3
-            layer_counts.append(int(np.count_nonzero(mask)))
-            flags = np.logical_or(flags, mask)
-        else:
-            _, kind, params, abs_input, rows_kind = op
-            data = np.absolute(vis) if abs_input else vis
-            block = _stage_function(kind)
-            existing = flags
-            if rows_kind == "baselines":
-                stage_rows = (rows.antenna1, rows.antenna2,
-                              rows.scan if rows.scan is not None
-                              else np.full(len(vis), -1, np.int32))
-            elif rows_kind == "nn":
-                stage_rows = (rows.antenna1, rows.antenna2, rows.scan,
-                              rows.time)
+        stage_counts = []
+        layer_counts = []
+        for op in job["ops"]:
+            if op[0] == "layer":
+                mask = op[1](vis, rows)
+                if mask.ndim == 1:
+                    mask = mask[:, None, None]
+                if scope3 is not None:
+                    mask = mask & scope3
+                layer_counts.append(int(np.count_nonzero(mask)))
+                flags = np.logical_or(flags, mask)
             else:
-                stage_rows = None
-            out = block(data, existing, params, stage_rows)
-            if scope3 is not None:
-                out = np.logical_or(np.logical_and(out, scope3), existing)
-            stage_counts.append([
-                int(np.count_nonzero(out)),
-                int(np.count_nonzero(existing)),
-                int(np.count_nonzero(out & ~existing)),
-            ])
-            flags = out
+                _, kind, params, abs_input, rows_kind = op
+                data = np.absolute(vis) if abs_input else vis
+                block = _stage_function(kind)
+                existing = flags
+                if rows_kind == "baselines":
+                    stage_rows = (rows.antenna1, rows.antenna2,
+                                  rows.scan if rows.scan is not None
+                                  else np.full(len(vis), -1, np.int32))
+                elif rows_kind == "nn":
+                    stage_rows = (rows.antenna1, rows.antenna2, rows.scan,
+                                  rows.time)
+                else:
+                    stage_rows = None
+                out = block(data, existing, params, stage_rows)
+                if scope3 is not None:
+                    out = np.logical_or(np.logical_and(out, scope3), existing)
+                stage_counts.append([
+                    int(np.count_nonzero(out)),
+                    int(np.count_nonzero(existing)),
+                    int(np.count_nonzero(out & ~existing)),
+                ])
+                flags = out
 
     packed = np.packbits(flags, axis=None)
     if _buffer is not None:

@@ -8,41 +8,8 @@ through casacure directly (skarabina.flag_program), so their bytes -- which
 the parent accumulates from every child's report -- are added to the count:
 the invariant is "once", whoever read it.
 """
-import collections
-
 import numpy as np
 import pytest
-
-
-class _RunsAndChildren(collections.Counter):
-    """In-process dask-ms reads plus the flag program's child-process reads."""
-
-    def __init__(self, children):
-        super().__init__()
-        self.children = children
-
-    def __getitem__(self, key):
-        return super().__getitem__(key) + self.children.get(key, 0)
-
-
-@pytest.fixture
-def column_reads(monkeypatch):
-    import daskms.reads as reads
-    from skarabina import flag_program
-
-    counts = _RunsAndChildren(flag_program.CHILD_READ_BYTES)
-    flag_program.CHILD_READ_BYTES.clear()
-    original = reads.ndarray_getcol
-
-    def counting(row_runs, table_future, column, result, dtype):
-        out = original(row_runs, table_future, column, result, dtype)
-        # Counter.update, not counts[column] += ...: __getitem__ adds the
-        # children's bytes, and it must not feed back into the stored value.
-        counts.update({column: result.nbytes})
-        return out
-
-    monkeypatch.setattr(reads, "ndarray_getcol", counting)
-    return counts
 
 
 def _ms(tmp_path, nrow=2000, nchan=32, ncorr=2):

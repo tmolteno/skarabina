@@ -21,6 +21,8 @@ from casacore.tables import table  # noqa: E402
 from ms_fixture import make_synthetic_ms  # noqa: E402
 from skarabina.main import main  # noqa: E402
 from test_rflag import spike_plane  # noqa: E402
+from test_flag_program import _run, _flags_of, _ms_with_work  # noqa: E402
+from test_flag_program import NROW, NCHAN, NCORR  # noqa: E402
 
 
 def _make_ms(flags=None, field_ids=(0, 0, 1, 1), ant1=None, ant2=None,
@@ -176,3 +178,59 @@ def test_cli_field_scopes_autos_but_keeps_every_field(tmp_path):
         ]
     finally:
         t.close()
+
+
+# --- the fast path that skips blocks no flag of ours can reach (skarabina#18) ---
+
+def test_skipped_blocks_read_no_visibility_column(
+        monkeypatch, tmp_path, column_reads):
+    """``--field cal`` covers 4 of the 8 row blocks: the other four must not
+    be read at all, while every block's FLAG is still read so the reports
+    keep counting the flags already set there."""
+    from skarabina import flag_program  # noqa: F401  (the counter it fills)
+
+    work_ms = _ms_with_work(tmp_path / "in.ms")
+    monkeypatch.setenv("SKARABINA_FLAG_POOL", "1")
+    _run(work_ms, tmp_path / "out.ms", "nan, clip 0 100, rflag",
+         ["--field", "cal"])
+
+    one_pass = NROW * NCHAN * NCORR * 8          # a full read of DATA
+    assert column_reads["DATA"] == one_pass // 2, (
+        f"read {column_reads['DATA']} of DATA, expected the in-scope half "
+        f"({one_pass // 2} of {one_pass}): the out-of-scope blocks were read")
+    assert column_reads["FLAG"] == NROW * NCHAN * NCORR, (
+        "each block's base flags are read exactly once, skipped or not")
+
+
+def test_scoped_run_equals_the_full_run_masked_by_the_scope(
+        monkeypatch, tmp_path):
+    """A ``--field`` run must equal an unscoped run whose new flags are
+    masked to the scope, over the input flags -- the identity the skip rests
+    on: what a skipped block would have computed is exactly what the scope
+    was discarding.
+
+    The fixture's blocks are field-pure (2400 rows, chunk 300, fields
+    0-599/1200-1799 vs 600-1199/1800-2399), so the auto-flaggers' per-block
+    statistics are the same in both runs wherever the scope keeps a flag.
+    """
+    work_ms = _ms_with_work(tmp_path / "in.ms")
+    outs = {}
+    for label, extra in (("scoped", ["--field", "cal"]), ("full", [])):
+        out = tmp_path / f"out-{label}.ms"
+        _run(work_ms, out, "nan, clip 0 100, rflag", extra)
+        outs[label] = _flags_of(out)[0]
+    scoped, full = outs["scoped"], outs["full"]
+
+    t = table(str(work_ms), readonly=True, ack=False)
+    try:
+        field = np.asarray(t.getcol("FIELD_ID"))
+        input_flags = np.asarray(t.getcol("FLAG"))
+    finally:
+        t.close()
+    scope = (field == 0)[:, None, None]
+
+    assert np.array_equal(scoped, (full & scope) | input_flags), (
+        "the scoped run differs from the masked full run")
+    assert scoped[:600].any(), "the in-scope field must still be flagged"
+    assert np.array_equal(scoped[600:1200], input_flags[600:1200]), (
+        "an out-of-scope field must keep exactly its input flags")
