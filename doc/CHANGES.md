@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.32]
+
 ### Added
 
 - **`--field` may be given more than once** (`--field A --field B` is exactly
