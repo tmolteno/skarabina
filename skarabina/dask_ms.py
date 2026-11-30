@@ -585,6 +585,40 @@ def parse_scan_spec(spec):
     return sorted(scans)
 
 
+def field_spec_parts(spec):
+    """Flatten a ``--field`` spec into individual names / FIELD_IDs.
+
+    A string is split on commas, exactly as it always has been; a sequence
+    -- the CLI's repeatable ``--field a --field b`` (skarabina#19) -- is
+    taken element by element, and a string element is split too, so
+    ``("a,b", "c")``, ``["a", "b", "c"]`` and ``"a, b, c"`` all mean the
+    same thing.  A bare scalar (``set_field_scope(1)``) is one element.
+    Whitespace around an element is ignored and empty pieces are dropped.
+    """
+    if isinstance(spec, str):
+        elements = [spec]
+    elif isinstance(spec, (list, tuple, set, frozenset, np.ndarray)):
+        elements = list(spec)
+    else:
+        elements = [spec]
+    parts = []
+    for element in elements:
+        for part in str(element).split(","):
+            part = part.strip()
+            if part:
+                parts.append(part)
+    return parts
+
+
+def field_spec_text(spec):
+    """The spec rendered as the single string reports and errors quote."""
+    if isinstance(spec, str):
+        return spec.strip()
+    if isinstance(spec, (list, tuple, set, frozenset, np.ndarray)):
+        return ",".join(str(element) for element in spec)
+    return str(spec)
+
+
 def spw_column_updates(nchan, chan_freq_hz, axis_hz=None):
     """Column values for a single-SPW SPECTRAL_WINDOW subtable.
 
@@ -894,31 +928,34 @@ class DaskMS:
         """Confine the flag verbs to these fields' rows (``--field``).
 
         ``spec`` is a comma-separated list of field names or FIELD_IDs, as
-        for ``--split``.  Unlike ``--scan`` this is not a row selection: the
-        dataset keeps every row, and only the *new* flags the ``--flag``
-        verbs set are confined to the listed fields -- existing flags are
-        never cleared.  ``save:``/``restore:`` stay whole-table, and the
-        write-out writes every field.
+        for ``--split``, or a sequence of them -- the CLI's repeatable
+        ``--field a --field b`` arrives as a tuple (skarabina#19); both
+        spellings mean the same thing (see :func:`field_spec_parts`).
+        Unlike ``--scan`` this is not a row selection: the dataset keeps
+        every row, and only the *new* flags the ``--flag`` verbs set are
+        confined to the listed fields -- existing flags are never cleared.
+        ``save:``/``restore:`` stay whole-table, and the write-out writes
+        every field.
         """
         if "FIELD_ID" not in self.ds.data_vars:
             raise RuntimeError(
                 "MS has no FIELD_ID column — cannot scope flags to fields"
             )
         wanted = set()
-        for part in str(spec).split(","):
-            part = part.strip()
-            if part:
-                wanted.add(self._resolve_field_id(part))
+        for part in field_spec_parts(spec):
+            wanted.add(self._resolve_field_id(part))
         field_ids = np.asarray(self.ds.FIELD_ID.data)
         scope = np.isin(field_ids, sorted(wanted))
         if not scope.any():
             raise RuntimeError(
-                f"field selection {str(spec)!r}: no rows in fields {sorted(wanted)}"
+                f"field selection {field_spec_text(spec)!r}: no rows in"
+                f" fields {sorted(wanted)}"
             )
         self.field_scope = scope
         print(
-            f"--field {str(spec).strip()!r}: flagging {int(scope.sum())} of"
-            f" {scope.size} rows, fields {sorted(wanted)}"
+            f"--field {field_spec_text(spec)!r}: flagging"
+            f" {int(scope.sum())} of {scope.size} rows, fields"
+            f" {sorted(wanted)}"
         )
 
     def _scope(self, mask):

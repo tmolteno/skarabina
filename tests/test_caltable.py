@@ -205,6 +205,10 @@ def test_update_requires_clobber(cal):
     (["--flag", "extend"], "not implemented for caltables"),
     (["--flag", "spectral-window x.yml"], "one spectral window"),
     (["--field", "BPCAL"], "not supported: --field"),
+    # multiple=True makes the absent value () rather than None, so the
+    # rejection must test truthiness -- and a repeated --field must still be
+    # rejected (skarabina#19)
+    (["--field", "BPCAL", "--field", "TGT"], "not supported: --field"),
     (["--scan", "1"], "not supported: --scan"),
 ])
 def test_ms_only_features_are_rejected(cal, tmp_path, extra, match):

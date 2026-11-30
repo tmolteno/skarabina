@@ -3,6 +3,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`--field` may be given more than once** (`--field A --field B` is exactly
+  `--field A,B`; a YAML list is the ergonomic form) -- skarabina#19.  The
+  option is `multiple=True` and `set_field_scope` accepts a sequence as well
+  as the comma string, both flattened by one parser (`field_spec_parts`),
+  with the report and errors quoting the canonical comma form.  The cab's
+  `field` input becomes `Union[str, List[str], None]` with the `repeat`
+  policy the `flag` list already uses, so a recipe can pass a list -- which
+  is what meerkat_imaging#33's merged stage-0 autoflag needs, scabha's
+  formula evaluator having no `JOIN`.  Both traps `multiple=True` sets are
+  handled: absent is `()` rather than `None`, so the two `is not None`
+  guards are now truthiness tests (without that every caltable run would be
+  rejected for carrying a `--field`, and a run without one would raise "no
+  rows in fields []").  Repeated and comma spellings are tested to write
+  bit-identical flags, and stimela's own emitter is tested to produce one
+  `--field` per element.
+
 ## [1.0.31]
 
 ### Added

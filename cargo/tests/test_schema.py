@@ -257,7 +257,12 @@ def test_list_inputs_declare_a_repeat_policy(schemas):
     checked = 0
     for cab_name, cab in schemas.cabs.items():
         for name, schema in (cab.get("inputs") or {}).items():
-            if not str(schema.get("dtype", "")).startswith("List["):
+            # A Union that merely *admits* a list needs the policy just as
+            # much as a bare List[...] does: stimela's emitter keys off the
+            # value being a list, and an input like `field`'s
+            # Union[str, List[str], None] (skarabina#19) would otherwise
+            # render a YAML list as str(list).
+            if "List[" not in str(schema.get("dtype", "")):
                 continue
             checked += 1
             policies = schema.get("policies") or {}
@@ -308,3 +313,49 @@ def test_plotms_cab_is_exposed(schemas):
     assert "outputs" not in cab or not cab.outputs, (
         "skarabina-plotms declares outputs nothing populates"
     )
+
+
+def test_field_input_is_repeatable(schemas):
+    """``--field`` must accept a YAML list and render as repeated options.
+
+    Stage 0's autoflag wants every calibrator field in one run
+    (meerkat_imaging#33), and scabha's formula evaluator has no JOIN, so the
+    recipe hands the list over for skarabina to join (skarabina#19).  The
+    dtype therefore has to admit both spellings, and the repeat policy is what
+    makes stimela emit ``--field A --field B`` instead of ``str(list)``.
+    """
+    field = schemas.cabs["skarabina"].inputs["field"]
+    assert str(field.dtype) == "Union[str, List[str], None]"
+    assert (field.get("policies") or {}).get("repeat") == "repeat"
+    info = str(field.get("info", ""))
+    assert "more than once" in info, "the info must document the repeat"
+    assert "comma-separated" in info, "the single-string spelling is the documented one"
+
+
+def test_field_renders_as_repeated_options(schemas):
+    """stimela's own emission: a list value becomes one option per element,
+    a string value stays the single option every existing recipe sends."""
+    from scabha.validate import validate_parameters
+    from stimela.kitchen.cab import Cab
+
+    cfg = OmegaConf.to_container(schemas.cabs["skarabina"], resolve=True)
+    # The image block is a `_use:` vars template that the config loader
+    # resolves in a real run; the argv under test does not involve it, so
+    # hand Cab a plain image name it can parse.
+    cfg["image"] = "ghcr.io/tmolteno/skarabina:1"
+    cab = Cab(**cfg)
+    field_schema = cab.inputs["field"]
+
+    # both spellings are legal against the schema a recipe is validated with
+    for value in ("J1939", ["J1939", "J2253"]):
+        validated = validate_parameters(
+            {"field": value}, {"field": field_schema},
+            check_unknowns=False, check_required=False,
+            check_inputs_exist=False, check_outputs_exist=False)
+        assert validated["field"] == value
+
+    assert cab.build_argument_list({"ms": "x.ms", "field": "J1939"}) == [
+        "--ms", "x.ms", "--field", "J1939"]
+    assert cab.build_argument_list(
+        {"ms": "x.ms", "field": ["J1939", "J2253"]}) == [
+        "--ms", "x.ms", "--field", "J1939", "--field", "J2253"]

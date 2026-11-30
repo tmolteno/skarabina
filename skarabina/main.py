@@ -23,7 +23,9 @@ def _run_caltable(opts, ops):
     ms_only = []
     if opts.scan is not None:
         ms_only.append("--scan")
-    if opts.field is not None:
+    # --field is multiple=True, so absent is () rather than None: test
+    # truthiness, or every caltable run would be rejected here (skarabina#19).
+    if opts.field:
         ms_only.append("--field")
     if opts.data_from.upper() != "DATA":
         ms_only.append("--data-from")
@@ -260,12 +262,14 @@ def _configure_io_threads(opts, workers):
 @click.option(
     "--field",
     type=str,
-    default=None,
+    multiple=True,
     help="With --flag, confine the verbs' new flags to these fields' rows:"
-    " comma-separated field names or numeric FIELD_IDs (like --split, but"
-    " any number of them). This is CASA's field= selection for flagging:"
-    " existing flags are never cleared, save:/restore: stay whole-table,"
-    " and averaging, --optimize and the write keep every field.",
+         " field names or numeric FIELD_IDs, comma-separated and/or given"
+         " more than once (--field A --field B is exactly --field A,B) --"
+         " like --split, but any number of them. This is CASA's field="
+         " selection for flagging: existing flags are never cleared,"
+         " save:/restore: stay whole-table, and averaging, --optimize and"
+         " the write keep every field.",
 )
 @click.option(
     "--data-column",
@@ -443,7 +447,9 @@ def main(**kw):
         print(f"scan selection: {opts.scan!r}")
         ms.select_scans(opts.scan)
 
-    if opts.field is not None:
+    # --field is multiple=True: absent is (), not None, and an empty spec
+    # would raise "no rows in fields []" -- so test truthiness (skarabina#19).
+    if opts.field:
         ms.set_field_scope(opts.field)
 
     if opts.data_column != "DATA":

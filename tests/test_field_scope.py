@@ -8,12 +8,14 @@ keeps every field.  The synthetic MS interleaves two fields in time on
 shared baselines, so a time-neighbour growth that ignored the scope would
 bleed from one field's row into the other's and be caught here.
 """
+import shutil
+
 import numpy as np
 import pytest
 import xarray as xr
 from click.testing import CliRunner
 
-from skarabina.dask_ms import DaskMS
+from skarabina.dask_ms import DaskMS, field_spec_parts, field_spec_text
 from skarabina.extend import ExtendParams
 from skarabina.rflag import RFlagParams
 
@@ -234,3 +236,165 @@ def test_scoped_run_equals_the_full_run_masked_by_the_scope(
     assert scoped[:600].any(), "the in-scope field must still be flagged"
     assert np.array_equal(scoped[600:1200], input_flags[600:1200]), (
         "an out-of-scope field must keep exactly its input flags")
+
+
+# --- --field is repeatable: --field A --field B is --field A,B (skarabina#19) ---
+
+def test_field_spec_parts_flattens_every_spelling():
+    """One parser behind both spellings -- the comma string the CLI has always
+    taken, and the tuple a repeated --field arrives as."""
+    assert field_spec_parts("A, B") == ["A", "B"]
+    assert field_spec_parts(["A", "B"]) == ["A", "B"]
+    assert field_spec_parts(("A", "B")) == ["A", "B"]
+    # a sequence element may carry commas of its own, and whitespace inside
+    # an element is ignored, exactly as in the string form
+    assert field_spec_parts(("A,B", "C")) == ["A", "B", "C"]
+    assert field_spec_parts(["A, B"]) == ["A", "B"]
+    # empty pieces are dropped, not resolved
+    assert field_spec_parts("A,,B") == ["A", "B"]
+    assert field_spec_parts(["A", "", "B"]) == ["A", "B"]
+    assert field_spec_parts([]) == []
+    assert field_spec_parts(()) == []
+    # a bare FIELD_ID and a numpy array of names are both sequences of one kind
+    assert field_spec_parts(1) == ["1"]
+    assert field_spec_parts(np.array(["A", "B"])) == ["A", "B"]
+
+
+def test_field_spec_text_is_the_string_reports_quote():
+    assert field_spec_text(" A , B ") == "A , B"
+    assert field_spec_text(["A", "B"]) == "A,B"
+    assert field_spec_text(("A,B", "C")) == "A,B,C"
+    assert field_spec_text(np.array([0, 1])) == "0,1"
+    assert field_spec_text(1) == "1"
+
+
+def test_set_field_scope_accepts_a_sequence_like_the_comma_string():
+    ids = [0, 0, 1, 1]
+    comma = _make_ms(field_ids=ids)
+    comma.set_field_scope("0, 1")
+    listed = _make_ms(field_ids=ids)
+    listed.set_field_scope(["0", "1"])
+    tupled = _make_ms(field_ids=ids)
+    tupled.set_field_scope(("0", "1"))
+    assert comma.field_scope.all()
+    assert np.array_equal(comma.field_scope, listed.field_scope)
+    assert np.array_equal(comma.field_scope, tupled.field_scope)
+
+
+def test_set_field_scope_sequence_prints_the_canonical_line(capsys):
+    ms = _make_ms(field_ids=[0, 0, 1, 1])
+    ms.set_field_scope(["0", 1])          # ids of either type, through a list
+    out = capsys.readouterr().out
+    assert "--field '0,1'" in out, out
+    assert "flagging 4 of 4 rows, fields [0, 1]" in out, out
+
+
+def test_set_field_scope_bare_field_id_is_one_element():
+    ms = _make_ms(field_ids=[0, 0, 1, 1])
+    ms.set_field_scope(1)
+    assert not ms.field_scope[:2].any()
+    assert ms.field_scope[2:].all()
+
+
+def test_set_field_scope_sequence_with_an_unknown_field_raises():
+    ms = _make_ms(field_ids=[0, 0, 1, 1])
+    with pytest.raises(RuntimeError, match="not found"):
+        ms.set_field_scope(["0", "NOPE"])
+
+
+def test_set_field_scope_empty_sequence_raises_like_the_empty_string():
+    ms = _make_ms(field_ids=[0, 0, 1, 1])
+    with pytest.raises(RuntimeError, match="no rows in fields"):
+        ms.set_field_scope([])
+
+
+def _two_field_ms(tmp_path, name):
+    """A four-row MS whose fields are named, so names can be passed to --field."""
+    return make_synthetic_ms(
+        str(tmp_path / name), nrow=4, nchan=4,
+        field_ids=[0, 1, 0, 1], field_names=("CAL", "TGT"), auto_rows=2,
+    )
+
+
+def _written_flags(path):
+    with table(path, ack=False) as t:
+        return (np.asarray(t.getcol("FLAG")), np.asarray(t.getcol("FLAG_ROW")))
+
+
+def test_cli_repeated_field_scopes_every_named_field(tmp_path):
+    """--field CAL --field TGT flags both fields' autos, and reports the
+    scope as one canonical line."""
+    path = _two_field_ms(tmp_path, "repeat.ms")
+    result = CliRunner().invoke(
+        main,
+        ["--ms", path, "--field", "CAL", "--field", "TGT",
+         "--flag", "autos", "--apply", "--clobber"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    assert "flagging 4 of 4 rows, fields [0, 1]" in result.output, result.output
+    assert "--field 'CAL,TGT'" in result.output, result.output
+    _, flag_row = _written_flags(path)
+    # autos in both fields are now in scope (the single-field test below
+    # flags only the first of them)
+    assert flag_row.tolist() == [True, True, False, False]
+
+
+def test_cli_repeated_and_comma_field_write_the_same_flags(tmp_path):
+    """The two spellings must be the same run, byte for byte."""
+    comma = _two_field_ms(tmp_path, "comma.ms")
+    repeated = str(tmp_path / "repeated.ms")
+    shutil.copytree(comma, repeated)
+
+    for path, extra in ((comma, ["--field", "CAL,TGT"]),
+                        (repeated, ["--field", "CAL", "--field", "TGT"])):
+        result = CliRunner().invoke(
+            main,
+            ["--ms", path, "--flag", "autos", "--apply", "--clobber"] + extra,
+            catch_exceptions=False,
+        )
+        assert result.exit_code == 0, result.output
+
+    comma_flags, comma_row = _written_flags(comma)
+    rep_flags, rep_row = _written_flags(repeated)
+    assert np.array_equal(comma_flags, rep_flags)
+    assert np.array_equal(comma_row, rep_row)
+
+
+def test_cli_repeated_field_deduplicates(tmp_path):
+    """--field CAL --field CAL is --field CAL: the scope is a set of fields."""
+    single = _two_field_ms(tmp_path, "once.ms")
+    twice = str(tmp_path / "twice.ms")
+    shutil.copytree(single, twice)
+
+    result = CliRunner().invoke(
+        main,
+        ["--ms", twice, "--field", "CAL", "--field", "CAL",
+         "--flag", "autos", "--apply", "--clobber"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+    assert "flagging 2 of 4 rows, fields [0]" in result.output, result.output
+
+    result = CliRunner().invoke(
+        main,
+        ["--ms", single, "--field", "CAL", "--flag", "autos",
+         "--apply", "--clobber"],
+        catch_exceptions=False,
+    )
+    assert result.exit_code == 0, result.output
+
+    flags_a, row_a = _written_flags(single)
+    flags_b, row_b = _written_flags(twice)
+    assert np.array_equal(flags_a, flags_b)
+    assert np.array_equal(row_a, row_b)
+
+
+def test_cli_without_a_field_is_not_rejected():
+    """--field absent is () under multiple=True, not None: a plain run must
+    still start (the guard in main used to be `is not None`)."""
+    result = CliRunner().invoke(main, ["--help"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "--field" in text
+    assert "more than once" in text, text

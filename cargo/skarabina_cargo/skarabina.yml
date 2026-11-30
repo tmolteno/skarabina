@@ -32,14 +32,18 @@ cabs:
           name or a numeric FIELD_ID). Applied at save time, after flagging,
           averaging and optimization.
       field:
-        dtype: Union[str, None]
+        dtype: Union[str, List[str], None]
         info: >-
-          With flag, confine the verbs' new flags to these fields' rows: a
-          comma-separated list of field names or numeric FIELD_IDs (like
-          split, but any number of them). CASA's field= selection for
-          flagging: existing flags are never cleared, save:/restore: stay
-          whole-table, and averaging, optimization and the write keep every
-          field.
+          With flag, confine the verbs' new flags to these fields' rows:
+          field names or numeric FIELD_IDs, comma-separated and/or one per
+          entry -- the input may be given more than once, and a YAML list
+          is the ergonomic form: --field A --field B is exactly --field
+          A,B. Like split, but any number of them. CASA's field= selection
+          for flagging: existing flags are never cleared, save:/restore:
+          stay whole-table, and averaging, optimization and the write keep
+          every field.
+        policies:
+          repeat: repeat
       data-column:
         dtype: str
         default: DATA
@@ -132,9 +136,6 @@ cabs:
           given more than once; the files are read in order.
         policies:
           repeat: repeat
-      # field:
-      #     dtype: List[int]
-      #     info: Use this FIELD_ID from the measurement set
       debug:
         info: Switch on debugging output
         dtype: bool
