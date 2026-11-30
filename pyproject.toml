@@ -13,7 +13,8 @@ dependencies = [
     # dask-ms-2: the tmolteno/dask-ms fork (the casacure I/O backend and the
     # DASK_MS_BACKEND selection) published on PyPI. It installs the same
     # `daskms` import package as upstream dask-ms.
-    "dask-ms-2[casacure,xarray,zarr]",
+    # >= 0.2.38: DASKMS_IO_THREADS, which --io-threads sets (dask-ms#2).
+    "dask-ms-2[casacure,xarray,zarr]>=0.2.38",
     # 3.8.8: tables grow in place on write (save: and --msout are
     # chunk-bounded) and the IncrementalStMan writer no longer loses
     # SCAN_NUMBER / FIELD_ID values.  3.8.9: Direct array columns (the MS's
