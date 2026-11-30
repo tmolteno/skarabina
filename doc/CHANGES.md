@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.31]
+
 ### Added
 
 - **`--io-threads` (cab input `io-threads`): the size of dask-ms's per-table
