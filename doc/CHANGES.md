@@ -3,6 +3,33 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`--clearcal` — CASA's `clearcal` task**, from the new
+  `casacure.tables.clearcal` (needs casacure >= 3.8.46 when released; the
+  option fails with a clear message on older casacure).  It (re)initialises
+  the calibration scratch columns of the input MS in place (requires
+  `--clobber`, like `--apply`): `CORRECTED_DATA` is reset to `DATA` and
+  `MODEL_DATA` (if present) to unity in total intensity (zero in the
+  cross-hands), and when the columns are missing they are created from
+  `DATA`'s descriptor and initialised over the whole dataset --
+  `MODEL_DATA` only with `--addmodel` (CASA's `addmodel`) -- with the
+  selection ignored, exactly as CASA ignores its `field=`/`intent=` there.
+  With the columns already present, `--field` (names or FIELD_IDs) and the
+  new `--intent` option (comma-separated case-insensitive `*`/`?` patterns
+  matched against `STATE.OBS_MODE`, CASA's `intent=`) restrict the reset to
+  the selected rows.  The pass runs first, before any `--flag` processing,
+  and streams row chunks (bounded memory).  Measured on the bpcal-shaped
+  synthetic (429 000 rows x 79 chans x 2 corr, 1.2 GB MS) at load ~4: the
+  create path (`--addmodel`) initialises both columns in 6.1 s wall (4.2 s
+  user) at a 210 MiB peak RSS, the reset path 5.3 s at 224 MiB -- the peak
+  tracks the ~64 MiB row chunk, not the ~1.1 GB of scratch columns written.
+  A run that also flags reads DATA twice -- the clearcal pass plus
+  the run's own single pass -- the documented exception to the single-pass
+  rule in AGENTS.md.  The skarabina cab grows matching `clearcal`,
+  `addmodel` and `intent` inputs, so the white-belt stage-1 `casa.clearcal`
+  step (`addmodel: true`) can swap to it.
+
 ## [1.0.33]
 
 ### Fixed

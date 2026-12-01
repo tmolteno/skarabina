@@ -50,6 +50,24 @@
   --apply / --no-apply          Modify input MS in place. Writes ONLY the
                                 columns that changed, so it is the path to use
                                 for large or network-mounted measurement sets
+  --clearcal / --no-clearcal    CASA's clearcal: (re)initialise the
+                                calibration scratch columns of the input MS,
+                                in place (requires --clobber). CORRECTED_DATA
+                                is reset to DATA and MODEL_DATA (if present)
+                                to unity; when the columns are missing they
+                                are created from DATA's descriptor and
+                                initialised over the whole dataset --
+                                MODEL_DATA only with --addmodel -- with
+                                --field/--intent ignored (CASA ignores its
+                                selection there too). Runs first, before any
+                                --flag processing
+  --addmodel / --no-addmodel    With --clearcal, also create MODEL_DATA
+                                (CASA's addmodel)
+  --intent TEXT                 With --clearcal, reset only rows whose
+                                STATE.OBS_MODE matches these comma-separated,
+                                case-insensitive '*'/'?' patterns (CASA's
+                                intent=, e.g. '*BANDPASS*'). Ignored when the
+                                scratch columns are created
   --clobber / --no-clobber      Overwrite existing output
   --msout MS                    Output measurement set path. Copies every
                                 column, so it costs far more I/O than --apply
@@ -68,7 +86,10 @@
                                 existing flags are never cleared,
                                 save:/restore: stay whole-table, and
                                 averaging, --optimize and the write keep
-                                every field
+                                every field. With --clearcal, the reset is
+                                confined to these fields' rows (CASA's
+                                clearcal field=; ignored when the scratch
+                                columns are created)
   --data-column TEXT            What nan/clip/rflag/tfcrop measure: DATA,
                                 CORRECTED (CORRECTED_DATA), MODEL
                                 (MODEL_DATA), RESIDUAL (CORRECTED_DATA -
@@ -89,6 +110,19 @@
 ```
 
 ## Examples
+
+### Clearcal (calibration scratch columns)
+
+Reset the calibration scratch columns of an MS in place, the way CASA's
+`clearcal` task does (this is the white-belt stage-1 `clearcal` step, which
+sets up the unity model for `setjy`/`gaincal`):
+
+    skarabina --ms foo.ms --clearcal --addmodel --clobber
+
+With the columns already present (an MS after a calibration run), the reset
+can be confined to selected rows, CASA-style:
+
+    skarabina --ms foo.ms --clearcal --clobber --field 3C286 --intent '*BANDPASS*'
 
 ### Barber flagging
 

@@ -104,6 +104,26 @@ cabs:
         info: Polarization selection for barber.
       apply:
         dtype: bool
+      clearcal:
+        dtype: bool
+        info: >-
+          CASA's clearcal: (re)initialise the calibration scratch columns of
+          the input MS, in place (needs clobber). CORRECTED_DATA is reset to
+          DATA and MODEL_DATA (if present) to unity; when the columns are
+          missing they are created from DATA's descriptor and initialised
+          over the whole dataset -- MODEL_DATA only with addmodel -- with
+          field/intent ignored (CASA ignores its selection there too). Runs
+          first, before any flag processing.
+      addmodel:
+        dtype: bool
+        info: With clearcal, also create MODEL_DATA (CASA's addmodel).
+      intent:
+        dtype: Union[str, None]
+        info: >-
+          With clearcal, reset only rows whose STATE.OBS_MODE matches these
+          comma-separated, case-insensitive '*'/'?' patterns (CASA's
+          intent=, e.g. '*BANDPASS*'). Ignored when the scratch columns are
+          created.
       flag:
         dtype: List[str]
         info: >-

@@ -48,7 +48,8 @@ def _fill(path, sub, row, nrows=1):
 def make_synthetic_ms(path, nchan=4, nrow=4, ncorr=1, scan_numbers=None,
                       field_ids=None, field_names=("TEST",), auto_rows=0,
                       times=None, interval=10.0,
-                      antenna_names=("a0", "a1"), antenna_positions=None):
+                      antenna_names=("a0", "a1"), antenna_positions=None,
+                      state_obs_modes=None, state_ids=None):
     """Create a minimal single-SPW MS at ``path`` and return the path.
 
     ``auto_rows`` rows are written as autocorrelations (ANTENNA1 ==
@@ -58,6 +59,11 @@ def make_synthetic_ms(path, nchan=4, nrow=4, ncorr=1, scan_numbers=None,
     tests can build a multi-field MS -- the shape of a real calibrator+target
     observation, where every field must survive flagging, averaging and the
     write-out.
+
+    ``state_obs_modes`` fills the STATE sub-table with those OBS_MODE rows
+    (default: none, as before) and ``state_ids`` gives each row's STATE_ID
+    (default: all 0); given either, the main table's STATE_ID is written --
+    what an intent selection (``--intent``) resolves against.
 
     ``times`` gives the TIME of each row (default: ``k * interval``), so a
     test can lay out a schedule -- long target scans, short calibrator
@@ -110,10 +116,14 @@ def make_synthetic_ms(path, nchan=4, nrow=4, ncorr=1, scan_numbers=None,
         "POLARIZATION_ID": np.array([0], dtype=np.int32),
         "FLAG_ROW": np.array([False]),
     })
+    # CORR_TYPE follows the polarization basis of the row count (the
+    # cal_fixture convention: {1: [9], 2: [9, 12], 4: [9, 10, 11, 12]});
+    # the MODEL_DATA unity fill (clearcal) reads it.
+    corr_types = {1: [9], 2: [9, 12], 4: [9, 10, 11, 12]}.get(ncorr, [9] * ncorr)
     _fill(path, "POLARIZATION", {
         "NUM_CORR": np.array([ncorr], dtype=np.int32),
-        "CORR_TYPE": np.array([[9]], dtype=np.int32),
-        "CORR_PRODUCT": np.zeros((1, 1, 2), dtype=np.int32),
+        "CORR_TYPE": np.array([corr_types], dtype=np.int32),
+        "CORR_PRODUCT": np.zeros((1, ncorr, 2), dtype=np.int32),
     })
     _fill(path, "FIELD", {
         "NAME": np.array(list(field_names)),
@@ -155,6 +165,17 @@ def make_synthetic_ms(path, nchan=4, nrow=4, ncorr=1, scan_numbers=None,
         "MODE_ID": np.array([0], dtype=np.int32),
         "FLAG_ROW": np.array([False]),
     })
+    if state_obs_modes is not None:
+        nstate = len(state_obs_modes)
+        _fill(path, "STATE", {
+            "OBS_MODE": np.array(list(state_obs_modes)),
+            "CAL": np.zeros(nstate, dtype=np.int32),
+            "SIG": np.zeros(nstate, dtype=bool),
+            "REF": np.zeros(nstate, dtype=bool),
+            "LOAD": np.zeros(nstate),
+            "SUB_SCAN": np.zeros(nstate, dtype=np.int32),
+            "FLAG_ROW": np.zeros(nstate, dtype=bool),
+        }, nrows=nstate)
 
     antenna1 = np.resize(np.array([0, 1], dtype=np.int32), nrow)
     antenna2 = np.resize(np.array([1, 0], dtype=np.int32), nrow)
@@ -186,6 +207,10 @@ def make_synthetic_ms(path, nchan=4, nrow=4, ncorr=1, scan_numbers=None,
     t.putcol("ANTENNA2", antenna2)
     t.putcol("DATA_DESC_ID", np.zeros(nrow, dtype=np.int32))
     t.putcol("FIELD_ID", fields)
+    if state_obs_modes is not None or state_ids is not None:
+        if state_ids is None:
+            state_ids = np.zeros(nrow, dtype=np.int32)
+        t.putcol("STATE_ID", np.asarray(state_ids, dtype=np.int32))
     t.putcol("SCAN_NUMBER", scans)
     t.putcol("INTERVAL", np.full(nrow, interval))
     t.putcol("EXPOSURE", np.full(nrow, interval))

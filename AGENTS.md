@@ -205,7 +205,9 @@ options control the concurrent-chunk working set (mirroring tricolour's
   (the flag program's child processes included) and fails on a second pass.
   One documented exception: a *full* `--msout` write with an auto-flagger in
   the list reads DATA twice (workers once, the write's own column once); a
-  flags-only write never does.
+  flags-only write never does.  The other exception is `--clearcal`: its
+  in-place pass reads DATA once before the run (casacure's streaming
+  `clearcal`, outside dask-ms), so a run that also flags reads DATA twice.
 - `--workers N` (default 0 = all cores) — the number of dask threads, i.e. the
   number of chunks materialised concurrently, **and** the number of the flag
   program's worker processes.  Cap it to the cores actually free: the threaded

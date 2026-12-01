@@ -44,6 +44,12 @@ def _run_caltable(opts, ops):
             ms_only.append(flag_name)
     if opts.optimize:
         ms_only.append("--optimize")
+    if opts.clearcal:
+        ms_only.append("--clearcal")
+    if opts.addmodel:
+        ms_only.append("--addmodel")
+    if opts.intent:
+        ms_only.append("--intent")
     if opts.barber:
         ms_only.append("--barber")
     if opts.msout:
@@ -66,6 +72,59 @@ def _run_caltable(opts, ops):
         print("Nothing written: pass --apply to update the table's FLAG"
               " column")
     ct.flush_reports()
+
+
+def _run_clearcal(opts):
+    """CASA's ``clearcal`` on the input MS, in place (``--clearcal``).
+
+    (Re)initialises the calibration scratch columns the way
+    ``casatasks.clearcal(vis, field=..., intent=..., addmodel=...)`` does:
+    ``CORRECTED_DATA`` is reset to ``DATA`` and ``MODEL_DATA`` (if present)
+    to unity in total intensity (zero in the cross-hands).  When the columns
+    are missing they are created from ``DATA``'s descriptor and initialised
+    over the whole dataset -- ``MODEL_DATA`` only with ``--addmodel`` -- and
+    ``--field``/``--intent`` are ignored, exactly as CASA ignores its
+    selection there.  With the columns already present, ``--field`` (field
+    names or numeric FIELD_IDs) and ``--intent`` (comma-separated
+    case-insensitive ``*``/``?`` patterns matched against ``STATE.OBS_MODE``,
+    CASA's ``intent=``) restrict the reset to the selected rows.
+
+    This writes the input MS directly, so it needs ``--clobber`` (like
+    ``--apply``).  It runs first, before any ``--flag`` processing: a run
+    that also flags reads DATA twice -- the clearcal pass here plus the
+    run's own single pass -- the documented exception to the single-pass
+    rule (see AGENTS.md).  The implementation is
+    ``casacure.tables.clearcal``, a streaming row-chunked pass whose peak
+    memory tracks one chunk of the visibility cube.
+    """
+    import casacure.tables
+
+    if not hasattr(casacure.tables, "clearcal"):
+        raise RuntimeError(
+            "--clearcal needs casacure>=3.8.46 (pip install -U casacure): the"
+            " installed casacure has no clearcal"
+        )
+    if not opts.clobber:
+        raise RuntimeError(
+            f"{opts.ms}: --clearcal changes the input MS in place. Use"
+            " --clobber to allow it"
+        )
+    field = dask_ms.field_spec_text(opts.field) if opts.field else ""
+    intent = (opts.intent or "").strip()
+    if field or intent:
+        print(f"clearcal: selection field={field!r} intent={intent!r}")
+    rep = casacure.tables.clearcal(
+        opts.ms, addmodel=opts.addmodel, field=field, intent=intent
+    )
+    for name in rep["added"]:
+        print(f"clearcal: created {name}")
+    if rep["selection_ignored"]:
+        print("clearcal: creating the scratch columns -- selection ignored"
+              " (CASA clearcal)")
+    if rep["cleared_model_keywords"]:
+        print("clearcal: cleared the on-the-fly model keywords:"
+              f" {', '.join(rep['cleared_model_keywords'])}")
+    print(f"clearcal: initialised {rep['initialized_rows']} rows")
 
 
 def _write_mode(opts):
@@ -225,6 +284,32 @@ def _configure_io_threads(opts, workers):
     is_flag=True,
     default=False,
     help="Apply flags in-place (update the input MS)",
+)
+@click.option(
+    "--clearcal",
+    is_flag=True,
+    default=False,
+    help="CASA's clearcal: (re)initialise the calibration scratch columns of"
+    " the input MS, in place (requires --clobber). CORRECTED_DATA is reset to"
+    " DATA and MODEL_DATA (if present) to unity; when the columns are missing"
+    " they are created from DATA's descriptor and initialised over the whole"
+    " dataset -- MODEL_DATA only with --addmodel -- with --field/--intent"
+    " ignored (CASA ignores its selection there too). Runs first, before any"
+    " --flag processing.",
+)
+@click.option(
+    "--addmodel",
+    is_flag=True,
+    default=False,
+    help="With --clearcal, also create MODEL_DATA (CASA's addmodel).",
+)
+@click.option(
+    "--intent",
+    type=str,
+    default=None,
+    help="With --clearcal, reset only rows whose STATE.OBS_MODE matches these"
+    " comma-separated, case-insensitive '*'/'?' patterns (CASA's intent=,"
+    " e.g. '*BANDPASS*'). Ignored when the scratch columns are created.",
 )
 @click.option(
     "--flag",
@@ -421,6 +506,18 @@ def main(**kw):
     if caltable.table_kind(opts.ms) == "cal":
         _run_caltable(opts, ops)
         return
+
+    # --clearcal is a separate in-place pass over the input MS (CASA's
+    # clearcal task): it runs before the dataset is built so the run sees
+    # the columns it created, and before any --flag processing.  The flag
+    # list is parsed first (above) so a bad list fails before the MS is
+    # changed.
+    if opts.addmodel and not opts.clearcal:
+        raise RuntimeError("--addmodel is only meaningful with --clearcal")
+    if opts.intent and not opts.clearcal:
+        raise RuntimeError("--intent is only meaningful with --clearcal")
+    if opts.clearcal:
+        _run_clearcal(opts)
 
     # Fork the flag program's worker pool before anything opens a table or
     # spawns a dask thread -- the cleanest moment to fork (the auto-flaggers'

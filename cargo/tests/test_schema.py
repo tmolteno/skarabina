@@ -45,6 +45,17 @@ def test_fit_rows_input_is_exposed(schemas):
     assert "fit block" in info and "memory plan" in info
 
 
+def test_clearcal_inputs_are_exposed(schemas):
+    """clearcal must be reachable from a recipe: the white-belt pipeline's
+    stage 1 resets the scratch columns with `casa.clearcal(addmodel=true)`
+    before setjy/gaincal, and the skarabina cab replaces that step."""
+    inputs = schemas.cabs["skarabina"].inputs
+    for key in ("clearcal", "addmodel", "intent"):
+        assert key in inputs, f"missing input '{key}' in schema"
+    assert "addmodel" in str(inputs["addmodel"].get("info", ""))
+    assert "intent" in str(inputs["intent"].get("info", "")).lower()
+
+
 def test_no_unimplemented_outputs_are_declared(schemas):
     """The cab must only advertise outputs the CLI can actually produce.
 
