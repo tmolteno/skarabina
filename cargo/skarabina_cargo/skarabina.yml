@@ -160,6 +160,16 @@ cabs:
         info: >-
           Rows per dask chunk. Default: the largest chunk that fits
           memory-limit-GB with the given workers.
+      fit-rows:
+        dtype: Union[int, None]
+        info: >-
+          Rows per rflag/tfcrop fit block -- the unit their thresholds are
+          measured over (skarabina#13). Leave unset for the CLI default
+          (20000); 0 measures over each whole chunk instead
+          (host-dependent). When the planned row chunk is below one fit
+          block and an auto-flagger is in the flag list, the chunk is raised
+          to one block, above the memory plan; skarabina warns and names the
+          levers, so lower workers, or set this below the planned chunk.
       workers:
         dtype: int
         info: >-

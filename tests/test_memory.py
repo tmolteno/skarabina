@@ -116,6 +116,49 @@ def test_an_explicit_chunk_is_kept_and_checked():
     assert any("--row-chunk 50000" in w for w in result.warnings)
 
 
+def test_fit_rows_raises_the_chunk_and_warns_with_the_levers():
+    """skarabina#21: a planned chunk below one fit block is raised when the
+    list has an auto-flagger, the estimates are printed at the raised chunk,
+    and a raise that breaks the budget is warned about with the knobs that
+    fix it -- not just announced."""
+    kw = dict(nrow=10**7, nchan=4096, ncorr=4)
+    planned = memory.plan(["rflag"], 8 * GB, 20, **kw)
+    assert planned.row_chunk == memory.MIN_ROW_CHUNK
+    raised = memory.plan(["rflag"], 8 * GB, 20, fit_rows=20_000, **kw)
+    assert raised.row_chunk == 20_000
+    assert raised.aligned_from == planned.row_chunk
+    assert any("--fit-rows 20000 exceeds" in w and "--workers" in w
+               for w in raised.warnings)
+    # the too-small warning described the pre-raise chunk; the raise lifted
+    # the chunk off the minimum, so it must not survive next to the new one
+    assert not any("minimum chunk" in w for w in raised.warnings)
+    # the printed estimate is the raised chunk's, not the planned one's
+    line = [ln for ln in raised.lines if ln.strip().startswith("rflag")][0]
+    expected = f"{memory.chunk_bytes('rflag', 20_000, 20, 4096, 4) / GB:7.1f}"
+    assert expected in line, line
+
+
+def test_fit_rows_rounds_the_chunk_down_to_whole_blocks():
+    """Down-rounding stays inside the plan's budget, so it draws no warning."""
+    kw = dict(nrow=10**8, nchan=1024, ncorr=2)
+    planned = memory.plan(["tfcrop"], 64 * GB, 4, **kw)
+    aligned = memory.plan(["tfcrop"], 64 * GB, 4, fit_rows=5_000, **kw)
+    assert planned.row_chunk % 5_000 != 0
+    assert aligned.row_chunk == planned.row_chunk // 5_000 * 5_000
+    assert aligned.aligned_from == planned.row_chunk
+    assert not aligned.warnings
+
+
+def test_a_fit_block_raise_that_fits_is_not_warned():
+    """A raise inside the budget only moves the chunk (the idle-worker cap
+    here); the plan says which chunk it chose and nothing more."""
+    result = memory.plan(["nan"], 512 * GB, 8, nrow=40_000, nchan=64, ncorr=2,
+                         fit_rows=20_000)
+    assert result.aligned_from == 5000
+    assert result.row_chunk == 20_000
+    assert not result.warnings
+
+
 def test_available_memory_is_positive():
     assert memory.available_memory() > 0
 

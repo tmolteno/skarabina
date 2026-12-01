@@ -723,6 +723,10 @@ class DaskMS:
         self.flagversions_dir = flagversions_dir
         if fit_rows is not None:
             set_fit_rows(fit_rows)
+        #: ``fit_rows=0`` keeps ``row_chunk`` as given -- a caller whose flag
+        #: list has no auto-flagger (the CLI without rflag/tfcrop), for which
+        #: no flag depends on the block boundaries (skarabina#21); otherwise
+        #: the chunk is a whole number of fit blocks (:func:`aligned_row_chunk`).
         self.row_chunk = aligned_row_chunk(row_chunk)
         #: dask thread count the run plans for (see skarabina.memory), used
         #: to size the flag program's worker pool to the same parallelism.

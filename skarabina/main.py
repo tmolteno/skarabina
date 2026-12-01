@@ -12,6 +12,13 @@ from skarabina import barber, caltable, dask_ms, flag_ops, memory
 
 logger = logging.getLogger(__name__)
 
+#: The verbs whose flags depend on ``--fit-rows``' fit blocks (rflag/tfcrop
+#: and the neural flaggers built on tfcrop).  Only these make the row chunk a
+#: whole number of fit blocks -- with no auto-flagger in the list no flag
+#: depends on the block boundaries, so the chunk stays at the planned size
+#: (skarabina#21).
+AUTOFLAG_VERBS = ("tfcrop", "rflag", "tf-nn", "nn-flagger")
+
 
 def _run_caltable(opts, ops):
     """A --flag run against a calibration table (skarabina.caltable).
@@ -101,6 +108,10 @@ def _row_chunk(opts, ops):
         # The write shares the flagging pass unless --optimize/--barber split it.
         concurrent_write=not (opts.optimize or opts.barber),
         streamed_writes=memory.writes_stream(),
+        # Fit blocks only constrain the chunking when an auto-flagger is in
+        # the list (skarabina#21): without one no flag depends on the block
+        # boundaries, so the chunk stays at the planned size.
+        fit_rows=opts.fit_rows if any(op.verb in AUTOFLAG_VERBS for op in ops) else 0,
     )
     source = "--memory-limit-GB" if opts.memory_limit_gb > 0 else "available RAM"
     print(result.lines[0].replace("limit", f"limit ({source})", 1))
@@ -115,18 +126,15 @@ def _row_chunk(opts, ops):
             else ("MiB", shared / 2**20)
         print(f"  autofit flags    {shown:7.1f} {unit}  in shared memory"
               " (one bit per visibility)")
+    # The plan rounds the chunk to whole fit blocks when the list has an
+    # auto-flagger (skarabina#21); its estimates are already at the rounded
+    # chunk, and an over-budget raise is warned about there.
+    if result.aligned_from is not None:
+        print(f"Row chunk: {result.row_chunk} rows (a whole number of {opts.fit_rows}"
+              "-row fit blocks, --fit-rows)")
     for warning in result.warnings:
         logger.warning(warning)
-    aligned = dask_ms.aligned_row_chunk(result.row_chunk, opts.fit_rows)
-    if aligned != result.row_chunk:
-        print(f"Row chunk: {aligned} rows (a whole number of {opts.fit_rows}"
-              "-row fit blocks, --fit-rows)")
-        if aligned > result.row_chunk:
-            logger.warning(
-                "--fit-rows %d exceeds the planned row chunk %d: the chunk is"
-                " raised to one fit block, above the memory plan",
-                opts.fit_rows, result.row_chunk)
-    return aligned
+    return result.row_chunk
 
 
 def _configure_io_threads(opts, workers):
@@ -312,10 +320,12 @@ def _configure_io_threads(opts, workers):
     show_default=True,
     help="Rows per fit block of rflag/tfcrop: the unit their thresholds are"
     " measured over, aligned to absolute row 0 of the MS. Row chunks are"
-    " rounded to a whole number of blocks, so the flags do not depend on"
-    " --workers, --row-chunk or the host's core count. A --row-chunk below"
-    " this is raised to it. 0 = measure over each whole row chunk (the"
-    " behaviour up to 1.0.20: host-dependent).",
+    " rounded to a whole number of blocks (only when an auto-flagger is in"
+    " the --flag list), so the flags do not depend on --workers, --row-chunk"
+    " or the host's core count. A chunk below this is raised to one block --"
+    " above the memory plan if that is smaller; the plan warns and names the"
+    " knobs (--workers, --fit-rows) when it happens. 0 = measure over each"
+    " whole row chunk (the behaviour up to 1.0.20: host-dependent).",
 )
 @click.option(
     "--memory-limit-GB",
@@ -417,11 +427,17 @@ def main(**kw):
     # blocks run in it; see skarabina.flag_program).  No-op unless the list
     # holds an auto-flagger and the run asked for more than one worker.
     dask_ms.set_fit_rows(opts.fit_rows)
-    if any(op.verb in ("tfcrop", "rflag", "tf-nn", "nn-flagger") for op in ops):
+    has_autofit = any(op.verb in AUTOFLAG_VERBS for op in ops)
+    if has_autofit:
         dask_ms.flag_program.prepare_pool(workers)
 
     ms = dask_ms.DaskMS(opts.ms, row_chunk=_row_chunk(opts, ops), workers=workers,
-                        flagversions_dir=opts.flag_versions_dir)
+                        flagversions_dir=opts.flag_versions_dir,
+                        # The DaskMS aligns its chunk to whole fit blocks of
+                        # the fit_rows it is given; without an auto-flagger
+                        # the planned chunk stands (skarabina#21), matching
+                        # the memory plan above.
+                        fit_rows=opts.fit_rows if has_autofit else 0)
     fov_str = opts.field_of_view if opts.field_of_view is not None else "1.0 deg"
     # Full width, in radians; summary() halves it to get the distance from the
     # phase centre to the edge of the field.

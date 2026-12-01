@@ -103,3 +103,45 @@ def test_row_chunks_are_whole_fit_blocks():
     assert dask_ms.aligned_row_chunk(1300, 600) == 1200
     assert dask_ms.aligned_row_chunk(10, 600) == 600
     assert dask_ms.aligned_row_chunk(777, 0) == 777
+
+
+def test_dask_ms_keeps_the_chunk_it_is_given_without_an_autoflagger(
+        tmp_path, noisy_ms):
+    """skarabina#21: the DaskMS aligns its chunk to whole fit blocks of the
+    fit_rows it is GIVEN -- the CLI passes 0 for a list with no auto-flagger,
+    so the memory plan's chunk survives the constructor (which re-aligned to
+    the global 20000 and silently defeated the plan)."""
+    dask_ms.FIT_ROWS = 20_000
+    from skarabina.dask_ms import DaskMS
+
+    ms = DaskMS(noisy_ms, row_chunk=777)
+    assert ms.row_chunk == 20_000, "the default aligns to the global fit block"
+    ms = DaskMS(noisy_ms, row_chunk=777, fit_rows=600)
+    assert ms.row_chunk == 600, "an explicit fit block still aligns"
+    ms = DaskMS(noisy_ms, row_chunk=777, fit_rows=0)
+    assert ms.row_chunk == 777, "fit_rows 0 keeps the chunk as given"
+
+
+def test_the_chunk_is_only_raised_when_an_autoflagger_runs(tmp_path, noisy_ms, capsys):
+    """skarabina#21: --fit-rows means nothing to a list without rflag/tfcrop,
+    so the memory plan's chunk is used exactly as planned; with one in the
+    list, the chunk is rounded to whole fit blocks and a raise above the plan
+    is announced."""
+    from types import SimpleNamespace
+
+    from skarabina import flag_ops
+    from skarabina.main import _row_chunk
+
+    opts = SimpleNamespace(
+        ms=noisy_ms, row_chunk=None, memory_limit_gb=1.0, workers=16, msout=None,
+        apply=False, write_changed_only=False, optimize=False, barber=False,
+        frequency_average_factor=None, time_average_factor=None, fit_rows=1500)
+
+    chunk = _row_chunk(opts, flag_ops.parse(["nan, autos"]))
+    assert chunk == 1000, "no auto-flagger in the list: the planned chunk stands"
+    assert "fit blocks" not in capsys.readouterr().out
+
+    chunk = _row_chunk(opts, flag_ops.parse(["nan, rflag"]))
+    assert chunk == 1500, "an auto-flagger rounds the chunk up to one fit block"
+    out = capsys.readouterr().out
+    assert "a whole number of 1500-row fit blocks" in out

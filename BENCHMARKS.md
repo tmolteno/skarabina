@@ -11,6 +11,77 @@ and keep `bench/meerkat-flags.yml` in step with the `flag-average` step of
 
 ---
 
+## The averaging write's charge at a full house (skarabina#20), 2026-12-01/02
+
+**Why** — the day after the #17 fix shipped (1.0.32), the same stage-0
+flag-and-average was killed the same way on the same host: spark (DGX,
+121 GiB + 16 swap, earlyoom SIGTERM at 2 % available), 4096-channel MS
+(5 850 510 rows x 4096 x 4, 5 711 430 kept), 72 GB budget, 20 workers,
+factor 8.  The plan charged 12.5 B per input visibility in flight (worst
+verb 4 + write 4.5 + averaging 4) and chose 14 968 rows, raised to 20 000 by
+the fit-block alignment (#21); the main process reached **113.8 GiB
+(116 582 MiB) — 18.7 B/vis over 20 x 20 000 x 16 384** — and was killed at
+43 % progress after 23 min.  The same command had passed that morning with
+earlyoom's lowest reading at 43 % available: a partial house (about 12 of 20
+slots in flight).
+
+**Derivation** — the only measurements where every slot filled are the two
+killed runs: #17 at 19.1–19.2 B/vis (pre-#17-fix code, whose float64
+averaging temporaries are gone) and #20 at 18.7 B/vis (post-fix).  The
+per-verb constants were all fitted from bench/mem_recal.py runs on a few
+workers whose reads were I/O-bound — a partial house — so the averaging
+increment (3.0–4.3 B/vis at 4 workers) priced three slots' overlap, not
+twenty's.  The step's raw columns put a hard floor on the charge: DATA 8 +
+WEIGHT_SPECTRUM 4 + SIGMA_SPECTRUM 4 + FLAG 1 = 17 B/vis at MeerKAT's
+complex64, before any temporary — above the 12.5 the plan charged.
+
+**Change** — `CONCURRENT_AVERAGING_COST` 4 → 11, making the worst
+stage-0-with-averaging-write step plan at 19.5 B/vis: at or above both
+full-house measurements, and above the raw-column floor.  On the partial-house
+shapes the old fits came from this over-plans (the chunk shrinks where the
+memory charge binds; at 80 GB on scan 1 the idle-worker cap still binds and
+the chunk is unchanged).  Re-fit from a full-house rig, not a partial one,
+if a change moves this step — see the note at the end.
+
+**Projection** — the exact #20 command under the new plan (spark,
+casacure 3.8.45, dask-ms-2 0.2.38; plan printed 2026-12-01):
+
+| plan | chunk | model worst step | projected full house |
+|---|---|---|---|
+| 1.0.32 (old charge, fit raise) | 14 968 → 20 000 | 76.8 GiB @ 20000 | 113.8 GiB measured, killed |
+| patched (charge 19.5, no raise — no autoflagger in the list) | 9 595 | 57.6 GiB | ~56 GiB @ 18.7 B/vis |
+
+The no-raise line is #21's conditional: the #20 flag list has no
+rflag/tfcrop, so the chunk stays at the planned size.  (The first patched
+run exposed the second alignment site: `DaskMS.__init__` re-aligned the
+9 595-row chunk to the global 20 000 fit block and printed
+`Row chunk: 20000 rows`; fixed by passing the same conditional `fit_rows`
+down to the constructor.)
+
+**Validation** — the run was re-launched on spark gated on the host being
+free (the production pipeline's own stage-0 was on the MS when the patched
+run was due); the sampler reports max RSS of the main process every 5 s:
+
+| run | chunk | peak RSS (main) | outcome |
+|---|---|---|---|
+| 1.0.32, 2026-12-01 (#20) | 20 000 | 113.8 GiB | killed by earlyoom at 43 % |
+| patched, 2026-12-02, spark 00:06, load ~1 | 9 595 | **24.8 GiB** (25 994 548 KiB, the main process plus its 20 forked helpers, 5 s samples) | exit 0 in 1731 s |
+
+The patched run was a partial house again — 8.5 B/vis measured against the
+19.5 charged (the plan's model is the full house the two killed runs
+realized, so it held with ~3x headroom rather than landing on the limit).
+The full-house charge stays fitted to the killed runs until the controlled
+rig below exists.
+
+**Still wanted** — a controlled full-house measurement of the averaging
+write: an MS that fits in the page cache (reads never stall, every worker
+holds a chunk through the write), sweep `--workers`, fit the total charge
+per input visibility in flight.  bench/mem_recal.py's harness shape (a few
+workers on a spinning-disk-resident MS) measures the partial house that
+under-fit this constant in the first place.
+
+---
+
 ## The averaging write's working set (skarabina#17), 2026-11-26
 
 **Why** — the NGC 7541 stage-0 `flag-average` run (master MS 2 151 072 rows x

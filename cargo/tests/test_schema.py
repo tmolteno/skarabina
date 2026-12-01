@@ -34,6 +34,17 @@ def test_selection_inputs_are_exposed(schemas):
     assert "scan" in str(inputs["scan"].get("info", "")).lower()
 
 
+def test_fit_rows_input_is_exposed(schemas):
+    """The fit block must be settable from a recipe: when the planned row
+    chunk is below one fit block, an auto-flagger run is raised above its
+    memory plan (skarabina#21), and sizing the block to the compute budget
+    (or lowering workers) is the pipeline-side fix."""
+    fit = schemas.cabs["skarabina"].inputs["fit-rows"]
+    assert str(fit.dtype) == "Union[int, None]"
+    info = str(fit.get("info", ""))
+    assert "fit block" in info and "memory plan" in info
+
+
 def test_no_unimplemented_outputs_are_declared(schemas):
     """The cab must only advertise outputs the CLI can actually produce.
 

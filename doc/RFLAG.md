@@ -404,13 +404,19 @@ restores the old per-chunk thresholds, host-dependent again.
 
 Costs and caveats: there is no extra pass or copy.  A `--row-chunk` (or a
 memory-planned chunk) below `--fit-rows` is raised to one block, so a very
-tight `--memory-limit-GB` can be exceeded by one block (a warning is
-printed); lowering `--fit-rows` trades statistics per block for memory.  The
-block boundaries are fixed row counts, not integration boundaries, so a block
-may begin or end part-way through an integration (the baselines of the
-partial integration are grouped within the block as before).  The dataset's
-rows are what is counted: a `--scan` selection or averaging before the
-flagger changes which rows are row 0.
+tight `--memory-limit-GB` can be exceeded by one block -- but only when an
+auto-flagger is in the `--flag` list (otherwise no flag depends on the block
+boundaries and the chunk stays at the planned size, skarabina#21), and the
+memory plan then prints its estimates at the raised chunk and warns with the
+knobs that fix it: lower `--workers` (each worker holds a chunk of at least
+one fit block, so `workers x --fit-rows x nchan x ncorr` is a floor on the
+memory whatever `--memory-limit-GB` says), or lower `--fit-rows`, which
+trades statistics per block for memory and changes what the flaggers measure
+over.  The block boundaries are fixed row counts, not integration boundaries,
+so a block may begin or end part-way through an integration (the baselines of
+the partial integration are grouped within the block as before).  The
+dataset's rows are what is counted: a `--scan` selection or averaging before
+the flagger changes which rows are row 0.
 
 ## 10. Open points
 

@@ -266,11 +266,17 @@ def table_bytes(step, visibilities):
 
 @dataclass
 class Plan:
-    """A run's memory plan: the row chunk, and log lines and warnings."""
+    """A run's memory plan: the row chunk, and log lines and warnings.
+
+    ``aligned_from`` is the chunk the plan chose before it was rounded to a
+    whole number of ``--fit-rows`` fit blocks -- set (and different from
+    ``row_chunk``) only when such a rounding moved the chunk, up or down.
+    """
     row_chunk: int
     limiting_step: str
     lines: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    aligned_from: int | None = None
 
 
 def _largest_chunk(steps, budget, workers, nchan, ncorr, extra=0):
@@ -286,8 +292,8 @@ def _largest_chunk(steps, budget, workers, nchan, ncorr, extra=0):
 
 
 def plan(steps, memory_bytes, workers, nrow, nchan, ncorr,
-         write=None, out_visibilities=None, row_chunk=None, concurrent_write=False,
-         streamed_writes=False):
+         write=None, out_visibilities=None, row_chunk=None, fit_rows=0,
+         concurrent_write=False, streamed_writes=False):
     """Plan a run: choose the row chunk (unless given) and estimate each step.
 
     ``steps`` are the flag verbs in order (``"save"``, ``"nan"``, ...).
@@ -300,6 +306,13 @@ def plan(steps, memory_bytes, workers, nrow, nchan, ncorr,
     grow while the flaggers' chunks are in flight.  ``streamed_writes`` says
     the backend writes chunk by chunk (:func:`writes_stream`): ``save`` and
     the writes then hold no whole table, so nothing is reserved or warned.
+    ``fit_rows`` rounds the chunk to whole fit blocks of that many rows
+    (``dask_ms.FIT_ROWS``; 0 = no rounding): a caller whose ``--flag`` list
+    has no rflag/tfcrop passes 0, since no flag then depends on the block
+    boundaries, and the planned chunk is used exactly.  With an auto-flagger,
+    a chunk below one block is raised to it -- the estimates are printed at
+    the raised chunk, and a raise that breaks the budget is warned about with
+    the knobs that fix it (skarabina#21).
     """
     nchan, ncorr = max(1, nchan), max(1, ncorr)
     chunked = ["read"] + [s for s in dict.fromkeys(steps) if s in CHUNK_COST]
@@ -321,9 +334,23 @@ def plan(steps, memory_bytes, workers, nrow, nchan, ncorr,
     else:
         chosen, limiting, too_small = row_chunk, "--row-chunk", False
 
+    # Round to whole fit blocks (skarabina#21): the caller passes 0 when no
+    # verb in the list measures over fit blocks, so a flag-free list keeps
+    # the planned chunk exactly.  All the estimates below are computed at the
+    # rounded chunk, so the plan describes the run that will actually happen.
+    aligned_from = None
+    if fit_rows > 0:
+        aligned = max(fit_rows, chosen // fit_rows * fit_rows)
+        if aligned != chosen:
+            aligned_from, chosen = chosen, aligned
+            if chosen > aligned_from:
+                limiting = f"the --fit-rows {fit_rows} fit block"
+        if too_small and chosen > MIN_ROW_CHUNK:
+            too_small = False    # the raise lifted the chunk off the minimum
+
     # The chunk search and the estimates both assume every worker has a chunk
     # in flight (the module docstring says why the count is not capped).
-    result = Plan(chosen, limiting)
+    result = Plan(chosen, limiting, aligned_from=aligned_from)
     result.lines.append(
         f"Memory plan: limit {memory_bytes / GB:.1f} GB, {workers} workers,"
         f" {nrow} rows x {nchan} chan x {ncorr} corr;"
@@ -367,4 +394,15 @@ def plan(steps, memory_bytes, workers, nrow, nchan, ncorr,
             result.warnings.append(
                 f"--row-chunk {chosen} with {workers} workers plans ~{estimate / GB:.1f} GB"
                 f" for {worst}, over {SAFETY:.0%} of the {memory_bytes / GB:.1f} GB limit")
+    if aligned_from is not None and aligned_from < chosen:
+        worst = max(chunked, key=lambda s: chunk_bytes(s, chosen, workers, nchan, ncorr))
+        estimate = chunk_bytes(worst, chosen, workers, nchan, ncorr, extra) + reserve
+        if estimate > budget:
+            result.warnings.append(
+                f"--fit-rows {fit_rows} exceeds the planned row chunk {aligned_from}:"
+                f" the chunk is raised to one fit block and {worst} then plans"
+                f" ~{estimate / GB:.1f} GB, over {SAFETY:.0%} of the"
+                f" {memory_bytes / GB:.1f} GB limit; lower --workers (each worker"
+                f" holds a chunk of at least one fit block) or lower --fit-rows"
+                f" (it changes what the flaggers measure over)")
     return result

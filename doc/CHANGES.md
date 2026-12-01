@@ -3,6 +3,37 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The memory plan no longer prices the averaging write below the columns it
+  holds** (skarabina#20).  Stage-0 flag-and-average on a 4096-channel MS was
+  planned at 72 GB and killed by earlyoom at 116.5 GiB -- 18.7 B per input
+  visibility in flight over 20 workers x 20 000 rows, where the plan charged
+  12.5.  The old averaging charge (4 B/vis) was fitted from 4-worker runs
+  whose reads were I/O-bound and so priced a partial house; the two events
+  where every slot filled (#17: 117 GiB at 19.1-19.2 B/vis, #20: 113.8 GiB at
+  18.7) put the full-house charge at ~19.  `CONCURRENT_AVERAGING_COST` is now
+  11, making that step plan at 19.5 B/vis -- at or above every measured peak
+  and above the raw columns (DATA 8 + WEIGHT_SPECTRUM 4 + SIGMA_SPECTRUM 4 +
+  FLAG 1 at complex64).  The cost is a smaller chunk on the shapes the old
+  fits came from (scan 1: 11 977 -> ~7 700 rows at 12 workers); see
+  BENCHMARKS.md for the derivation and the residuals.
+
+- **The fit-block raise only happens when a flag depends on it**
+  (skarabina#21).  The row chunk was rounded to whole `--fit-rows` blocks for
+  every run, in two places: the memory plan, and `DaskMS.__init__` again
+  afterwards (which re-aligned the planned chunk to the global 20000 and
+  silently defeated whatever the plan chose -- caught when the fixed run
+  planned 9 595 rows and then read at 20 000).  Both now align only when an
+  auto-flagger is in the `--flag` list: the rounding happens inside the
+  plan, at the rounded chunk (the printed estimates describe the run that
+  will actually happen), with an over-budget raise warned as `--fit-rows N
+  exceeds the planned row chunk M ... lower --workers ... or lower
+  --fit-rows`; and the CLI passes the same conditional down to the DaskMS.
+  The cab grows a `fit-rows` input (default unset -> the CLI's 20000), so a
+  recipe can size the fit block to the compute budget; RFLAG.md §9 documents
+  the floor `workers x --fit-rows x nchan x ncorr` puts on memory.
+
 ## [1.0.32]
 
 ### Added
