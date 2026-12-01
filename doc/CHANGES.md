@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.34]
+
 ### Added
 
 - **`--clearcal` — CASA's `clearcal` task**, from the new
