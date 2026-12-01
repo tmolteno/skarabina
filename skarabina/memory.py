@@ -76,19 +76,28 @@ CONCURRENT_WRITE_COST = {"write": 4.5, "write-flags": 0.5}
 
 #: Added on top of a full write when the output is smaller than the input: the
 #: averaging step holds the input chunk it is averaging while the averaged
-#: chunk is written, which a write of the same shape does not.  Measured 3.0-6.6
-#: B per input visibility in flight above the un-averaged write on scan 1 (the
-#: spread is the chunk size: the averaged 5 000- and 12 000-row runs need 11.1
-#: and 9.3 B/vis in total, 40 000-row ones less).  4 leaves the plan at the
-#: measured peaks of the runs the constants were fitted on; see BENCHMARKS.md
-#: for the residuals, which are largest at the largest chunks.
-#: Re-measured 2026-11-26 after the skarabina#17 averaging fix (float32
-#: counts, no ones-like chunk, DATA kept at the input dtype) on a 4096-chan,
-#: 4-corr MS: 3.0-4.3 B/vis at BOTH factor 8 and factor 32 -- before the fix
-#: factor 8 cost ~11 B/vis (chunk-sized float64/complex128 temporaries), which
-#: is what the 108 GB NGC 7541 run died of.  The cost is the transients'
-#: overlap, not the output blocks, so one constant serves every factor.
-CONCURRENT_AVERAGING_COST = 4
+#: chunk is written, which a write of the same shape does not.
+#:
+#: First fitted at 3.0-6.6 B per input visibility in flight above the
+#: un-averaged write on scan 1, then 3.0-4.3 on a 4096-chan MS after the
+#: skarabina#17 averaging fix (float32 counts, no ones-like chunk, DATA kept
+#: at the input dtype; before the fix factor 8 cost ~11 B/vis of float64/
+#: complex128 temporaries, which is what the 108 GB NGC 7541 run died of).
+#: Those fits came from bench/mem_recal.py runs on a few workers whose reads
+#: were I/O-bound -- most chunk slots empty -- so they priced a partial house.
+#: The two events where every slot filled measured ~19 B/vis for the whole
+#: worst step: #17 at 117 GiB / 19.1-19.2 B/vis (20 workers x 20 000 rows x
+#: 4096 x 4, skarabina 1.0.27, killed by earlyoom) and #20 at 113.8 GiB /
+#: 18.7 B/vis (same shape and workers, skarabina 1.0.32, whose plan still
+#: charged 12.5 and was killed the same way, 2026-12-01).  11 puts that step
+#: at worst-verb 4 + write 4.5 + 11 = 19.5 B/vis -- at or above every
+#: measured peak, and above the raw columns the step holds (DATA 8 +
+#: WEIGHT_SPECTRUM 4 + SIGMA_SPECTRUM 4 + FLAG 1 at MeerKAT's complex64).
+#: The cost on the small shapes the old fits came from is over-planned now:
+#: the chunk shrinks (scan 1: 11 977 -> ~7 700 rows at 12 workers) and the
+#: pass takes more of them.  See BENCHMARKS.md (skarabina#20) and re-fit from
+#: a full-house measurement, not a partial one, if a change moves this step.
+CONCURRENT_AVERAGING_COST = 11
 
 #: Per-table steps: bytes per visibility of the whole table they hold --
 #: ``save`` per visibility of the input MS, the writes per visibility of the
