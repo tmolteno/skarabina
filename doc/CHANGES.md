@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.33]
+
 ### Fixed
 
 - **The memory plan no longer prices the averaging write below the columns it
