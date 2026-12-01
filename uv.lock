@@ -45,18 +45,18 @@ wheels = [
 
 [[package]]
 name = "casacure"
-version = "3.8.45"
+version = "3.8.46"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/33/fd/abfd3a185a69aaa1cfa3baf6a959d3c219bd419f69682e10dde8ef50e0a3/casacure-3.8.45.tar.gz", hash = "sha256:479c6445f485591976a3d6d5c98b4dec71aef376d88d18e1bbd3ab247c69e827", size = 511209, upload-time = "2026-11-15T16:35:45.161Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/72/84/3d0c25cab3f8849f906a2f37ed85f3d70889b4d1157d86eb771174b104ad/casacure-3.8.46.tar.gz", hash = "sha256:df51946c562761dab0dbac105a7cc181b622ddfb17cb52bb0c514484e76d20ca", size = 524752, upload-time = "2026-12-01T23:39:02.942Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/7f/47de6390f2776b25535d4924747a166ad6851b541cdb7d5f5c3b3eeb7f8c/casacure-3.8.45-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:2db4d4d857ddbf62815318378aa7cc861d8ecd1ec8a5186bb9ee3b555976381b", size = 2144716, upload-time = "2026-11-15T16:35:38.844Z" },
-    { url = "https://files.pythonhosted.org/packages/be/53/d18cbca0a9baa93bb647fdeb998fbbe7816230dc6af961d8eb6e07558d2b/casacure-3.8.45-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:ffa45b51669597af4770196590d3308f39c2e490df98272bf4ac38d01da92acf", size = 2188952, upload-time = "2026-11-15T16:35:40.289Z" },
-    { url = "https://files.pythonhosted.org/packages/20/a9/c7f26709e94a33b639d5100f0ae99be1550cb0f764ff3e37b9abe3061400/casacure-3.8.45-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:121be1d587d9bc182b845bd9e7f762089a8a67a7bc8b6bc2b40ba41b267c9870", size = 2329249, upload-time = "2026-11-15T16:35:41.982Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/b2/a47cafefa07b68b370679205b632ba790149c02376f900a1ae001f0875f2/casacure-3.8.45-cp39-abi3-win_amd64.whl", hash = "sha256:2236b3ece4a417e223930b223de733363d00a469e6ff2d3d4830f50e98ad2672", size = 2144805, upload-time = "2026-11-15T16:35:43.594Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/6f/0f83fc8938c36b7ac7032d2c4d89103f574e74805d0727faa8382c7fd336/casacure-3.8.46-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:579d49a54a65c9e25044521776925926141f5614bd060d3e28304bcb4bc923bd", size = 2173971, upload-time = "2026-12-01T23:38:56.394Z" },
+    { url = "https://files.pythonhosted.org/packages/48/83/76cec3b8024f36f1ce6abaefff3e2a30d776bbf63e85c2e7e8e00f6a29ed/casacure-3.8.46-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:a2f5d7b8c63a029e6f2af159353f9201e81b400ea038e4fab546ea2a80e605b5", size = 2225099, upload-time = "2026-12-01T23:38:58.164Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/32/8c3d2f90513c298607b17b65e09189c0d328fc3e724fe65c7c07c7297321/casacure-3.8.46-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:e8502ef3e63f29e47242a98052988dad29e3e1b4a95c9bb97d589adbf71da26c", size = 2360901, upload-time = "2026-12-01T23:38:59.812Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/6c/cbbe41496769bfe9e5d957994796d5895976093165b1d5929e20a4f0118f/casacure-3.8.46-cp39-abi3-win_amd64.whl", hash = "sha256:99ccef016a6db0e2e2bd84b9b68bd67f32fcfe603b0b797c71985f0bb01d4d8a", size = 2172253, upload-time = "2026-12-01T23:39:01.505Z" },
 ]
 
 [[package]]
@@ -1277,8 +1277,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "angle-parser", specifier = ">=0.1.0" },
-    { name = "casacure", specifier = ">=3.8.41" },
-    { name = "casacure", marker = "extra == 'casacure'", specifier = ">=3.8.41" },
+    { name = "casacure", specifier = ">=3.8.46" },
+    { name = "casacure", marker = "extra == 'casacure'", specifier = ">=3.8.46" },
     { name = "dask-ms-2", extras = ["casacure", "xarray", "zarr"], specifier = ">=0.2.38" },
     { name = "matplotlib", specifier = ">=3.10.9" },
     { name = "pyarrow", marker = "extra == 'nn'", specifier = ">=14" },

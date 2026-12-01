@@ -6,8 +6,8 @@
 ### Added
 
 - **`--clearcal` — CASA's `clearcal` task**, from the new
-  `casacure.tables.clearcal` (needs casacure >= 3.8.46 when released; the
-  option fails with a clear message on older casacure).  It (re)initialises
+  `casacure.tables.clearcal` (needs casacure >= 3.8.46).  It
+  (re)initialises
   the calibration scratch columns of the input MS in place (requires
   `--clobber`, like `--apply`): `CORRECTED_DATA` is reset to `DATA` and
   `MODEL_DATA` (if present) to unity in total intensity (zero in the

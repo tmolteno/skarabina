@@ -42,7 +42,10 @@ dependencies = [
     # (casacure#41); with the Fixed records of <= 3.8.40, CASA clearcal
     # cannot add MODEL_DATA to the averaged MS (TableDesc::add; columns not
     # disjoint).
-    "casacure>=3.8.41",
+    #
+    # >= 3.8.46: 3.8.46 ships casacure.tables.clearcal, which --clearcal
+    # calls (the option fails with a clear message on older casacure).
+    "casacure>=3.8.46",
     "zarr>=2.0",
     "angle-parser>=0.1.0",
     "matplotlib>=3.10.9",
@@ -61,8 +64,8 @@ skarabina-plotms = "skarabina.plotms:main"
 # Runs select it with DASK_MS_BACKEND=casacure; without casacure installed,
 # dask-ms-2 falls back to real python-casacore.  The floor matches the main
 # dependency (see above): 3.8.40/3.8.41 fix the written-MS keywords CASA and
-# python-casacore read.
-casacure = ["casacure>=3.8.41"]
+# python-casacore read; 3.8.46 ships the clearcal pass.
+casacure = ["casacure>=3.8.46"]
 # The tf-nn verb streams each data chunk to a served neural flagger over
 # Arrow Flight (radio-nn's nn-flag-server); only that verb needs pyarrow.
 nn = ["pyarrow>=14"]
