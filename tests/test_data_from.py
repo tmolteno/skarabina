@@ -36,7 +36,10 @@ def _ms_with_columns(tmp_path, nrow=4, nchan=4):
     path = make_synthetic_ms(str(tmp_path / "cols.ms"), nrow=nrow, nchan=nchan)
     t = table(path, readonly=False, ack=False)
     corrected = np.ones((nrow, nchan, 1), dtype=complex) * 2.0
-    model = np.ones((nrow, nchan, 1), dtype=complex) * 0.5
+    # The model rises across the band (skarabina#22): a constant fill cannot
+    # catch a write that broadcasts one channel's value over every channel.
+    model = np.linspace(0.5, 2.0, nchan)[None, :, None] * np.ones(
+        (nrow, nchan, 1), dtype=complex)
     t.putcol("CORRECTED_DATA", corrected)
     t.putcol("MODEL_DATA", model)
     t.close()
@@ -62,6 +65,41 @@ def test_model_is_written_as_data(tmp_path):
     _run("--ms", path, "--data-from", "MODEL", "--msout", out)
 
     assert np.allclose(_read(out, "DATA"), model)
+
+
+def test_split_keeps_model_data_channel_for_channel(tmp_path):
+    """skarabina#22: --split --data-from CORRECTED writes MODEL_DATA as it
+    found it -- one value per channel -- not one channel's value broadcast
+    over the band.  The source's model follows the spectrum; the split must
+    too, or anything comparing data with model downstream reports a false
+    flux bias and spectral slope."""
+    nrow, nchan = 8, 16
+    path = make_synthetic_ms(
+        str(tmp_path / "split.ms"), nrow=nrow, nchan=nchan,
+        field_ids=[0, 1] * (nrow // 2), field_names=("J0408", "TARGET"))
+    spectrum = 25.0 - np.linspace(0.0, 10.0, nchan)  # setjy-like fall with nu
+    model = np.empty((nrow, nchan, 1), dtype=complex)
+    model[:] = spectrum[None, :, None]
+    corrected = np.ones((nrow, nchan, 1), dtype=complex) * 2.0
+    t = table(path, readonly=False, ack=False)
+    t.putcol("MODEL_DATA", model)
+    t.putcol("CORRECTED_DATA", corrected)
+    t.close()
+
+    out = str(tmp_path / "out.ms")
+    _run("--ms", path, "--split", "J0408", "--data-from", "CORRECTED",
+         "--msout", out)
+
+    rows = np.array([0, 2, 4, 6])  # the J0408 rows, in order
+    md = _read(out, "MODEL_DATA")
+    assert md.shape == (len(rows), nchan, 1)
+    assert np.allclose(md.real, model[rows].real), (
+        "the output's MODEL_DATA must keep the source's channel spectrum"
+        " (skarabina#22: it was one constant, one channel's value broadcast)"
+    )
+    assert np.allclose(_read(out, "DATA"), corrected[rows]), (
+        "the output's DATA must hold CORRECTED_DATA for the split rows"
+    )
 
 
 def test_averaging_averages_the_substituted_column(tmp_path):
