@@ -110,6 +110,12 @@ def _both_ways(monkeypatch, ms, tmp_path, flags, extra=()):
     # A save: between two auto-flaggers flushes the first program and starts
     # a second (issue #5's snapshot materialises the flags mid-run).
     ("nan, rflag, save:mid, tfcrop, clip 0 100", []),
+    # uv-above writes FLAG (meerkat_imaging#46): before an auto-flagger it is
+    # an input layer the children replay, after one a trailing layer.  The
+    # fixture's u is 500 m x row, so 800 km cuts the last third of the rows.
+    ("nan, autos, uv-above 800000, rflag", []),
+    ("rflag, uv-above 800000", []),
+    ("nan, uv-above 800000, tfcrop", ["--field", "tgt"]),
 ])
 def test_the_program_and_the_lazy_path_write_the_same_flags(
         monkeypatch, tmp_path, work_ms, flags, extra):
@@ -122,6 +128,18 @@ def test_the_program_and_the_lazy_path_write_the_same_flags(
     # The list must have found something, or the equality above proved
     # nothing: with this fixture every run flags some visibilities.
     assert pool_flag.any() or pool_row.any()
+
+
+def test_uv_above_flags_every_sample_of_a_cut_row_on_the_pool_path(
+        monkeypatch, tmp_path, work_ms):
+    """The replayed uv-above layer flags FLAG, not only FLAG_ROW: a reader
+    of FLAG alone (WSClean) must not see the cut rows (meerkat_imaging#46)."""
+    outs = _both_ways(monkeypatch, work_ms, tmp_path, "uv-above 800000, rflag")
+    flag, flag_row = outs["pool"]
+    cut = np.arange(NROW) * 500.0 > 800000.0
+    assert flag_row[cut].all()
+    assert flag[cut].all()
+    assert not flag[~cut].all(axis=(1, 2)).all()
 
 
 def test_restore_resets_the_program(monkeypatch, work_ms, tmp_path):

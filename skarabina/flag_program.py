@@ -17,8 +17,8 @@ four, 9.1 s at eight -- the last *slower* than four, on 37 % more CPU).
 What
 ----
 The verbs whose flags are a pure function of their block -- the elementwise
-masks (``nan``, ``clip``, ``autos`` and ``spectral-window``'s contribution to
-FLAG) and the auto-flaggers themselves -- are recorded, in the order the
+masks (``nan``, ``clip``, ``autos``, ``uv-above`` and ``spectral-window``'s
+contribution to FLAG) and the auto-flaggers themselves -- are recorded, in the order the
 ``--flag`` list runs them, as a *program* of operations over a block of rows.
 When the run's final pass needs the flags, each block's program is executed by
 a forked worker process: the child opens the input table read-only with its
@@ -42,10 +42,10 @@ child replays them; the cheap verbs after it become trailing layers, ORed onto
 its result in the same child.  ``nan, rflag, clip`` still reads DATA once --
 the child computes all three from the block it already holds.  The counts the
 data-reading verbs would have printed come back from the children as per-block
-sums, so no second pass is needed for the reports either.  (``uv-above`` sets
-FLAG_ROW only, so it contributes no FLAG layer; its report, like ``autos``'
-row counts and ``spectral-window``'s per-entry counts, is measured over the
-small per-row columns and stays with the parent's dask pass.)
+sums, so no second pass is needed for the reports either.  (``uv-above``'s
+report, like ``autos``' row counts and ``spectral-window``'s per-entry counts,
+is measured over the small per-row columns and stays with the parent's dask
+pass.)
 
 Fallbacks
 ---------
@@ -149,6 +149,13 @@ def _mask_clip(vis, rows, low, high):
 
 def _mask_autos(vis, rows):
     return rows.antenna1 == rows.antenna2
+
+
+def _mask_uv_above(vis, rows, limit):
+    """``uv-above``: every visibility of a row whose sqrt(u^2 + v^2) exceeds
+    ``limit`` metres (the strict ``>`` of :meth:`DaskMS.flag_uv_above`)."""
+    uvw = rows.uvw
+    return uvw[:, 0] * uvw[:, 0] + uvw[:, 1] * uvw[:, 1] > limit * limit
 
 
 def _mask_spectral(vis, rows, entries):
@@ -286,7 +293,7 @@ class FlagProgram:
             if isinstance(op, Layer):
                 if op.mask.func is _mask_autos:
                     names.update(("ANTENNA1", "ANTENNA2"))
-                elif op.mask.func is _mask_spectral:
+                elif op.mask.func in (_mask_spectral, _mask_uv_above):
                     names.add("UVW")
             elif isinstance(op, Stage):
                 if op.rows == "baselines":

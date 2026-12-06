@@ -190,6 +190,11 @@ def test_scan_selection_and_averaging_together(tmp_path):
         assert t.getcol("DATA").shape[1] == 2
         # uv distances are 0, 500, 1000, 1500 m -> the last two rows are flagged
         assert list(t.getcol("FLAG_ROW")) == [False, False, True, True]
+        # ... and in FLAG, every averaged sample of them: WSClean reads FLAG
+        # only, so a FLAG_ROW-only cut was imaged (meerkat_imaging#46)
+        flag = t.getcol("FLAG")
+        assert flag[2:].all()
+        assert not flag[:2].any()
     finally:
         t.close()
 

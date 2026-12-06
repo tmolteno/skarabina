@@ -3,6 +3,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`uv-above` flags `FLAG`, not only `FLAG_ROW`.**  Up to 1.0.35 the verb set
+  `FLAG_ROW` alone, so the uv cut reached an `--msout` (the averaged stage-0
+  MS of meerkat_imaging) in `FLAG_ROW` only: on mergA_tim's fast profile
+  99.6 % of the samples beyond the 1737 m cut stayed unflagged in `FLAG`.
+  WSClean reads `FLAG` only and imaged them, giving the QuartiCal leg's
+  stage-2 blind image a 11" beam instead of 21" (meerkat_imaging#46).  Every
+  visibility of a cut row is now flagged in `FLAG` too, as `autos` does, and
+  the flag program replays the verb as a mask layer (`_mask_uv_above`) so the
+  worker-process path writes the same flags.  Existing MSs keep the old
+  flags: re-run the flagging, or OR `FLAG_ROW` into `FLAG`.
+
 ## [1.0.35]
 
 ## [1.0.34]

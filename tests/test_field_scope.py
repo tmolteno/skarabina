@@ -106,6 +106,9 @@ def test_uv_above_is_scoped():
 
     flag_row = np.asarray(ms.ds.FLAG_ROW.data)
     assert flag_row.tolist() == [False, False, True, False]
+    flags = np.asarray(ms.ds.FLAG.data)
+    assert flags.all(axis=(1, 2)).tolist() == [False, False, True, False]
+    assert flags.any(axis=(1, 2)).tolist() == [False, False, True, False]
 
 
 def test_extend_growth_stays_inside_the_scope():

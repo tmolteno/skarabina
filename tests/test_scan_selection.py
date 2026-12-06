@@ -118,7 +118,8 @@ def test_flagging_after_scan_selection():
     flags = np.asarray(ms.ds.FLAG.data)
     assert flags.shape[0] == 2
     assert flags[0, 0, 0]
-    assert not flags[1, 0, 0]
+    assert flags[0].sum() == 1, "the NaN only, in the uncut row"
+    assert flags[1].all(), "the uv cut is in FLAG too (meerkat_imaging#46)"
 
 
 def test_select_scans_without_scan_column_raises():

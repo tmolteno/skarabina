@@ -1352,6 +1352,13 @@ class DaskMS:
     def flag_uv_above(self, uv_limit):
         """
         Flag rows where sqrt(u^2 + v^2) exceeds uv_limit (in meters).
+
+        Every visibility of such a row is flagged in ``FLAG``, and ``FLAG_ROW``
+        is set as well, as :meth:`flag_autocorrelations` does.  Setting
+        ``FLAG_ROW`` alone (up to 1.0.34) was not enough: WSClean, and every
+        reader that looks at ``FLAG`` only, imaged the cut rows, and an
+        averaged ``--msout`` carried the cut in ``FLAG_ROW`` alone
+        (meerkat_imaging#46).
         """
         print("flag_uv_above: %.1f m" % uv_limit)
 
@@ -1361,6 +1368,16 @@ class DaskMS:
         abs_uv = uvw[:, 0] * uvw[:, 0] + uvw[:, 1] * uvw[:, 1]
         uv_flag_mask = self._scope(da.greater(abs_uv, uv_limit * uv_limit))
         new_flag_row = da.logical_or(uv_flag_mask, self.ds["FLAG_ROW"].data)
+
+        flags = self.ds.FLAG.data
+        new_flags = da.logical_or(
+            flags, da.broadcast_to(uv_flag_mask[:, None, None], flags.shape))
+        # The program's replay of the FLAG half (FLAG_ROW stays lazy: it is
+        # measured over UVW, which no child reads DATA for).
+        self._record_layer(
+            partial(flag_program._mask_uv_above, limit=float(uv_limit)))
+        self.ds["FLAG"].data = new_flags
+        self.changed["FLAG"] = True
 
         n_old = da.sum(self.ds["FLAG_ROW"].data)
         n_new = da.sum(new_flag_row)
