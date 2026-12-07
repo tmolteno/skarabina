@@ -1246,7 +1246,7 @@ wheels = [
 
 [[package]]
 name = "skarabina"
-version = "1.0.34"
+version = "1.0.35"
 source = { editable = "." }
 dependencies = [
     { name = "angle-parser" },
@@ -1297,7 +1297,7 @@ dev = [
 
 [[package]]
 name = "skarabina-cargo"
-version = "1.0.34"
+version = "1.0.35"
 source = { editable = "cargo" }
 dependencies = [
     { name = "stimela" },
