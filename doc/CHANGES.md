@@ -3,6 +3,8 @@
 
 ## [Unreleased]
 
+## [1.0.36]
+
 ### Fixed
 
 - **`uv-above` flags `FLAG`, not only `FLAG_ROW`.**  Up to 1.0.35 the verb set
